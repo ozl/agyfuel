@@ -5,11 +5,11 @@ Quota Widget for Google Antigravity and OpenAI Codex
   <img src="docs/assets/agyfuel-icon.jpg" alt="AGYFuel icon" width="160" />
 </p>
 
-[![Android](https://shieldcn.dev/badge/Android-12%2B-green.svg)](https://developer.android.com)
-[![Kotlin](https://shieldcn.dev/badge/Kotlin-2.0-blue.svg)](https://kotlinlang.org)
-[![Glance](https://shieldcn.dev/badge/Glance-Widgets-purple.svg)](https://developer.android.com/jetpack/compose/glance)
-[![License: MIT](https://shieldcn.dev/badge/License-MIT-green.svg)](LICENSE)
-[![Security: Fail-Closed](https://shieldcn.dev/badge/Security-Fail--Closed-black.svg)](#architecture--security-model)
+![Android 12+](docs/assets/badges/android-12-plus.svg)
+![Kotlin 2.0](docs/assets/badges/kotlin-2.svg)
+![Glance Widgets](docs/assets/badges/glance-widgets.svg)
+![License: MIT](docs/assets/badges/license-mit.svg)
+![Security: Fail-Closed](docs/assets/badges/security-fail-closed.svg)
 
 A privacy-focused, real-time Android home screen widget and companion dashboard for monitoring Google Antigravity and OpenAI Codex quota limits, rate windows, model availability, and API spend.
 
@@ -166,7 +166,7 @@ limits.internal.example.com {
      Valid for 5 minutes (single-use, max 3 attempts)
    =======================================================
    ```
-2. Open the **Limits** Android application.
+2. Open the **AGYFuel** Android application.
 3. Tap **Settings** (gear icon) in the top-right corner.
 4. Enter your secure Bridge URL (e.g., `https://limits.example.com/quota`).
 5. Enter the 6-digit **Pairing Code** and tap **Pair**.
@@ -177,7 +177,7 @@ limits.internal.example.com {
 ## Android Widget Setup
 
 1. Long-press on your Android home screen and select **Widgets**.
-2. Locate **Limits** in the widget picker.
+2. Locate **AGYFuel** in the widget picker.
 3. Choose from three available sizes:
    - **Small (2x2)**: Active model, primary quota ring, and 5-hour reset countdown.
    - **Medium (4x2)**: Dual quota breakdown for Gemini and Claude categories.
