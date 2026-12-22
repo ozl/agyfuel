@@ -1947,7 +1947,7 @@ class TestAntigravityCollector(unittest.TestCase):
             lock_file = mock_storage / "collector.lock"
             lock_file.write_text("{}", encoding="utf-8")
 
-            with patch.dict(os.environ, {"APPDATA": tmp_dir, "LOCALAPPDATA": tmp_dir}), \
+            with patch.dict(os.environ, {"APPDATA": tmp_dir, "LOCALAPPDATA": tmp_dir, "XDG_CONFIG_HOME": tmp_dir}), \
                  patch("antigravity_collector.get_secure_storage_dir", return_value=mock_storage), \
                  patch("antigravity_collector.run_windows_task_manager", return_value=True), \
                  patch("antigravity_collector.stop_running_collector", return_value=True):
