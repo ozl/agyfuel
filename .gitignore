@@ -1,0 +1,67 @@
+*.iml
+.gradle/
+/local.properties
+local.properties
+.idea/
+.DS_Store
+/build/
+build/
+app/build/
+/captures/
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+*.class
+
+# Environment & Keystores
+.env
+.env.*
+*.jks
+*.keystore
+
+# TLS Keys and Certificates
+*.crt
+*.key
+*.pem
+*.pfx
+*.p12
+*.cer
+
+# Credentials, Tokens, DPAPI, and Security files
+*.sec
+*.token
+*.dat
+*.dpapi
+*.session
+*session*.json
+*session*.dat
+
+# Build artifacts / Packages
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Python Cache & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Evidence, captures, logs, and device dumps
+evidence/
+evidence_run*/
+collector/agy-breakpoint-verification-*/
+*.log
+dumpsys*
+logcat*
+*.dump
+
+# Root-level screenshot & UIAutomator capture dumps (keep app/src/main/res intact)
+/*.png
+/*.xml
+/*.txt
+!/settings.gradle.kts
+!/build.gradle.kts
+

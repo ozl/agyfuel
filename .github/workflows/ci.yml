@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  privacy-and-secrets:
+    name: Privacy & Secret Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run regex privacy and secret linter
+        run: |
+          echo "Scanning tracked files for private patterns as raw bytes..."
+          python - << 'EOF'
+          import subprocess, re, sys
+
+          # BEGIN_SCANNER_PATTERNS
+          FORBIDDEN_PATTERNS = [
+              (b"domain", rb"tunet" + rb"worker"),
+              (b"email", rb"lozano" + rb"zl"),
+              (b"user_path", rb"Users[\\/]ozl"),
+              (b"device_sid", rb"S-1-5-21-2778" + rb"790879"),
+              (b"secret_key", rb"sk-[a-zA-Z0-9_-]{20,}")
+          ]
+          # END_SCANNER_PATTERNS
+
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          violations = 0
+          for filepath in tracked:
+              try:
+                  with open(filepath, "rb") as f:
+                      raw_bytes = f.read()
+                  if filepath == ".github/workflows/ci.yml":
+                      lines = raw_bytes.splitlines()
+                      in_decl_block = False
+                      for lineno, line in enumerate(lines, 1):
+                          if b"# BEGIN_SCANNER_PATTERNS" in line:
+                              in_decl_block = True
+                              continue
+                          if b"# END_SCANNER_PATTERNS" in line:
+                              in_decl_block = False
+                              continue
+                          if in_decl_block:
+                              continue
+                          for name, pat in FORBIDDEN_PATTERNS:
+                              if re.search(pat, line, re.IGNORECASE):
+                                  print(f"FAILED: {name.decode()} matched in {filepath}:L{lineno}")
+                                  violations += 1
+                  else:
+                      for name, pat in FORBIDDEN_PATTERNS:
+                          m = re.search(pat, raw_bytes, re.IGNORECASE)
+                          if m:
+                              print(f"FAILED: {name.decode()} matched in {filepath} (offset {m.start()})")
+                              violations += 1
+              except Exception as e:
+                  print(f"ERROR: Failed to read {filepath}: {e}")
+                  violations += 1
+
+          if violations > 0:
+              print(f"Privacy scan failed with {violations} violation(s).")
+              sys.exit(1)
+          print(f"Privacy & secret scan passed cleanly across {len(tracked)} tracked files.")
+          EOF
+
+  collector-windows-tests:
+    name: Python Collector Tests (Windows)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r collector/requirements-test.txt
+
+      - name: Run Collector Unit Tests
+        run: |
+          python -m unittest discover -s collector -p "test_*.py"
+
+  collector-linux-tests:
+    name: Python Collector Tests (Linux)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r collector/requirements-test.txt
+
+      - name: Syntax Compilation Check
+        run: python -m py_compile collector/antigravity_collector.py collector/test_collector.py
+
+      - name: Run Auditable Cross-Platform Test Suite
+        run: |
+          python - << 'EOF'
+          import unittest, sys
+
+          WINDOWS_ONLY_TESTS = {
+              "test_windows_dpapi_roundtrip",
+              "test_openai_admin_key_dpapi_roundtrip_and_isolation",
+              "test_find_listening_ports_hidden_and_no_shell",
+              "test_startup_install_failure_aborts_repair",
+              "test_literal_environment_variable_path_regression",
+              "test_repair_verification_timeout_terminates_child_and_cleans_matching_lock",
+              "test_repair_timeout_does_not_terminate_unrelated_process",
+              "test_show_gui_pairing_code_windows"
+          }
+
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName("collector.test_collector")
+          all_test_cases = []
+          def collect(s):
+              for item in s:
+                  collect(item) if isinstance(item, unittest.TestSuite) else all_test_cases.append(item)
+          collect(suite)
+
+          all_names = {t._testMethodName for t in all_test_cases}
+          unknown_excludes = WINDOWS_ONLY_TESTS - all_names
+          if unknown_excludes:
+              print(f"ERROR: Unknown tests in WINDOWS_ONLY_TESTS: {unknown_excludes}")
+              sys.exit(1)
+
+          linux_suite = unittest.TestSuite()
+          [linux_suite.addTest(t) for t in all_test_cases if t._testMethodName not in WINDOWS_ONLY_TESTS]
+
+          runner = unittest.TextTestRunner(verbosity=2)
+          res = runner.run(linux_suite)
+          if not res.wasSuccessful():
+              sys.exit(1)
+          EOF
+
+  android-build-and-test:
+    name: Android Tests & Assemble
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run Android Unit Tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Assemble Debug APK
+        run: ./gradlew assembleDebug --no-daemon

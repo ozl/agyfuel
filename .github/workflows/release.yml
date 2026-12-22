@@ -1,0 +1,486 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test-windows-collector:
+    name: Test Windows Collector
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: "3.12"
+
+      - name: Install collector test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -r collector/requirements-test.txt
+
+      - name: Run Collector Unit Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python collector/test_collector.py
+          python collector/test_package_distributable.py
+
+      - name: Verify Packaged Windows Installation Lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python collector/package_distributable.py --version-tag v1.0
+          python collector/test_package_isolation.py
+
+  build-and-package-artifacts:
+    name: Build, Package & Verify Release Artifacts
+    runs-on: ubuntu-latest
+    needs: test-windows-collector
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
+
+      - name: Grant execute permission for gradlew
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+
+      - name: Run Android Unit Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build Android APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew assembleDebug assembleRelease --no-daemon
+
+      - name: Process Android APK Artifacts and Truthful Signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          # 1. Resolve Android build-tools deterministically without pipefail risks
+          BUILD_TOOLS_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}/build-tools"
+          if [ -z "$BUILD_TOOLS_ROOT" ] || [ ! -d "$BUILD_TOOLS_ROOT" ]; then
+            echo "::error::Android SDK build-tools root directory not found."
+            exit 1
+          fi
+
+          BUILD_TOOLS_DIR=$(find "$BUILD_TOOLS_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -d "$BUILD_TOOLS_DIR" ]; then
+            echo "::error::Android SDK build-tools directory could not be resolved."
+            exit 1
+          fi
+          ZIPALIGN="$BUILD_TOOLS_DIR/zipalign"
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          if [ ! -x "$ZIPALIGN" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::Required Android SDK tools (zipalign, apksigner) not found or not executable in $BUILD_TOOLS_DIR."
+            exit 1
+          fi
+
+          mkdir -p release_artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk release_artifacts/antigravity-limits-app-debug.apk
+
+          # 2. Enforce signing policy based on event trigger
+          HAS_B64="${KEYSTORE_BASE64:+1}"
+          HAS_PASS="${KEYSTORE_PASSWORD:+1}"
+          HAS_ALIAS="${KEY_ALIAS:+1}"
+          HAS_KEYPASS="${KEY_PASSWORD:+1}"
+
+          SECRET_COUNT=0
+          [ -n "$HAS_B64" ] && SECRET_COUNT=$((SECRET_COUNT + 1))
+          [ -n "$HAS_PASS" ] && SECRET_COUNT=$((SECRET_COUNT + 1))
+          [ -n "$HAS_ALIAS" ] && SECRET_COUNT=$((SECRET_COUNT + 1))
+          [ -n "$HAS_KEYPASS" ] && SECRET_COUNT=$((SECRET_COUNT + 1))
+
+          # Version-tag triggers MUST have all four secrets
+          if [ "${GITHUB_EVENT_NAME}" != "workflow_dispatch" ]; then
+            if [ "$SECRET_COUNT" -ne 4 ]; then
+              echo "::error::Release tags require all four signing secrets (RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD). Found: $SECRET_COUNT/4. Unsigned release builds are prohibited on tag releases."
+              exit 1
+            fi
+          fi
+
+          # Partial signing secrets on workflow_dispatch must fail closed
+          if [ "$SECRET_COUNT" -gt 0 ] && [ "$SECRET_COUNT" -lt 4 ]; then
+            echo "::error::Incomplete signing secret configuration ($SECRET_COUNT/4 provided). All four signing secrets must be provided when signing is configured."
+            exit 1
+          fi
+
+          if [ "$SECRET_COUNT" -eq 4 ]; then
+            # Use shell cleanup trap for decoded secrets and temp binaries
+            trap 'rm -f /tmp/release.keystore /tmp/aligned.apk /tmp/app-release-signed.apk' EXIT INT TERM
+
+            echo "Complete 4-secret keystore configuration detected. Signing release APK..."
+            echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
+            UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+            if [ ! -f "$UNSIGNED_APK" ]; then
+              UNSIGNED_APK="app/build/outputs/apk/release/app-release.apk"
+            fi
+            if [ ! -f "$UNSIGNED_APK" ]; then
+              echo "::error::Release APK not found at expected Gradle output path."
+              exit 1
+            fi
+
+            "$ZIPALIGN" -v -P 16 4 "$UNSIGNED_APK" /tmp/aligned.apk
+            "$APKSIGNER" sign --ks /tmp/release.keystore --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out /tmp/app-release-signed.apk /tmp/aligned.apk
+            
+            echo "Cryptographically verifying signed APK with apksigner..."
+            "$APKSIGNER" verify --verbose --print-certs /tmp/app-release-signed.apk
+            cp /tmp/app-release-signed.apk release_artifacts/antigravity-limits-app-release-signed.apk
+            echo "Release APK successfully signed and verified."
+          else
+            echo "workflow_dispatch dry-run with zero signing secrets. Staging unsigned release APK..."
+            UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+            if [ ! -f "$UNSIGNED_APK" ]; then
+              UNSIGNED_APK="app/build/outputs/apk/release/app-release.apk"
+            fi
+            if [ ! -f "$UNSIGNED_APK" ]; then
+              echo "::error::Release APK not found at expected Gradle output path."
+              exit 1
+            fi
+
+            # Explicitly verify the source APK is truly unsigned; fail if unexpectedly pre-signed
+            if "$APKSIGNER" verify "$UNSIGNED_APK" >/dev/null 2>&1; then
+              echo "::error::Source release APK is unexpectedly pre-signed. Refusing to label as unsigned."
+              exit 1
+            fi
+            cp "$UNSIGNED_APK" release_artifacts/antigravity-limits-app-release-unsigned.apk
+            echo "Unsigned release APK confirmed unsigned and staged for workflow_dispatch."
+          fi
+
+      - name: Package Windows Collector Distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            SAFE_VERSION="v0.0.0-manual.${GITHUB_RUN_NUMBER}"
+          else
+            RAW_TAG="${GITHUB_REF_NAME}"
+            SAFE_VERSION="$RAW_TAG"
+          fi
+          ZIP_NAME="antigravity-limits-collector-windows-${SAFE_VERSION}.zip"
+
+          # Use the same atomic, provenance-checked, deterministic packager that
+          # is exercised by the Windows installation lifecycle test job.
+          python collector/package_distributable.py \
+            --version-tag "$SAFE_VERSION" \
+            --output-dir release_artifacts
+
+          # Exact strict allowlist comparison on sorted entry list (49 approved files)
+          echo "Verifying ZIP contents against strict 49-entry allowlist..."
+          ZIP_ENTRIES=$(unzip -Z1 "release_artifacts/${ZIP_NAME}" | grep -v '/$' | sort)
+          EXPECTED_ENTRIES=$(printf "%s\n" \
+            "collector/LICENSE" \
+            "collector/LaunchHiddenCollector.bat" \
+            "collector/LimitsCollectorControl.bat" \
+            "collector/LimitsCollectorControl.ps1" \
+            "collector/LimitsCollectorSetup.bat" \
+            "collector/ManageWindowsCollectorTask.ps1" \
+            "collector/README.md" \
+            "collector/package_manifest.json" \
+            "collector/query_language_servers.ps1" \
+            "collector/query_process_command_line.ps1" \
+            "collector/antigravity_collector.py" \
+            "collector/docs/USER_MANUAL.md" \
+            "collector/run_collector.bat" \
+            "collector/runtime/LICENSE.txt" \
+            "collector/runtime/_asyncio.pyd" \
+            "collector/runtime/_bz2.pyd" \
+            "collector/runtime/_ctypes.pyd" \
+            "collector/runtime/_decimal.pyd" \
+            "collector/runtime/_elementtree.pyd" \
+            "collector/runtime/_hashlib.pyd" \
+            "collector/runtime/_lzma.pyd" \
+            "collector/runtime/_msi.pyd" \
+            "collector/runtime/_multiprocessing.pyd" \
+            "collector/runtime/_overlapped.pyd" \
+            "collector/runtime/_queue.pyd" \
+            "collector/runtime/_socket.pyd" \
+            "collector/runtime/_sqlite3.pyd" \
+            "collector/runtime/_ssl.pyd" \
+            "collector/runtime/_uuid.pyd" \
+            "collector/runtime/_wmi.pyd" \
+            "collector/runtime/_zoneinfo.pyd" \
+            "collector/runtime/libcrypto-3.dll" \
+            "collector/runtime/libffi-8.dll" \
+            "collector/runtime/libssl-3.dll" \
+            "collector/runtime/pyexpat.pyd" \
+            "collector/runtime/python.cat" \
+            "collector/runtime/python.exe" \
+            "collector/runtime/python3.dll" \
+            "collector/runtime/python312._pth" \
+            "collector/runtime/python312.dll" \
+            "collector/runtime/python312.zip" \
+            "collector/runtime/pythonw.exe" \
+            "collector/runtime/select.pyd" \
+            "collector/runtime/sqlite3.dll" \
+            "collector/runtime/unicodedata.pyd" \
+            "collector/runtime/vcruntime140.dll" \
+            "collector/runtime/vcruntime140_1.dll" \
+            "collector/runtime/winsound.pyd" \
+            "collector/start_and_verify_collector.ps1" | sort)
+
+          if [ "$ZIP_ENTRIES" != "$EXPECTED_ENTRIES" ]; then
+            echo "::error::Collector ZIP entries do not match strict allowlist."
+            echo "Expected entries:"
+            echo "$EXPECTED_ENTRIES"
+            echo "Actual entries:"
+            echo "$ZIP_ENTRIES"
+            exit 1
+          fi
+          echo "Collector ZIP entries strictly match approved 49-entry allowlist."
+
+      - name: Assert Artifact Allowlist and Generate Checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release_artifacts
+          
+          # Hidden-aware exact file enumeration
+          ACTUAL_FILES=$(find . -mindepth 1 -maxdepth 1 -exec basename {} \; | sort)
+
+          # Find exact versioned collector zip
+          ZIP_NAME=""
+          for f in antigravity-limits-collector-windows-*.zip; do
+            if [ -f "$f" ]; then
+              ZIP_NAME="$f"
+              break
+            fi
+          done
+          if [ -z "$ZIP_NAME" ]; then
+            echo "::error::Collector ZIP not found."
+            exit 1
+          fi
+
+          if [ -f "antigravity-limits-app-release-signed.apk" ]; then
+            RELEASE_APK="antigravity-limits-app-release-signed.apk"
+          elif [ -f "antigravity-limits-app-release-unsigned.apk" ]; then
+            RELEASE_APK="antigravity-limits-app-release-unsigned.apk"
+          else
+            echo "::error::Neither signed nor unsigned release APK found."
+            exit 1
+          fi
+
+          EXPECTED_FILES=$(printf "%s\n" \
+            "antigravity-limits-app-debug.apk" \
+            "$RELEASE_APK" \
+            "$ZIP_NAME" | sort)
+
+          if [ "$ACTUAL_FILES" != "$EXPECTED_FILES" ]; then
+            echo "::error::Staged artifacts do not match exact expected allowlist (including hidden files)."
+            echo "Expected:"
+            echo "$EXPECTED_FILES"
+            echo "Actual:"
+            echo "$ACTUAL_FILES"
+            exit 1
+          fi
+
+          echo "Generating SHA256SUMS.txt from explicit three-artifact list..."
+          sha256sum antigravity-limits-app-debug.apk "$RELEASE_APK" "$ZIP_NAME" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          
+          echo "Verifying generated checksum manifest..."
+          sha256sum -c SHA256SUMS.txt
+          cd ..
+
+      - name: Upload Artifacts (Dry-Run & Staging)
+        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        with:
+          name: release-artifacts
+          path: release_artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Publish GitHub Release (Tags Only)
+    runs-on: ubuntu-latest
+    needs: [test-windows-collector, build-and-package-artifacts]
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    steps:
+      - name: Set up JDK 17 for Revalidation
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Download Staged Artifacts
+        uses: actions/download-artifact@cc203385981b70ca67e1cc392babf9cc229d5806 # v4.1.9
+        with:
+          name: release-artifacts
+          path: release_download
+
+      - name: Independently Revalidate Downloaded Artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release_download
+
+          # 1. Hidden-aware exact file enumeration
+          ACTUAL_FILES=$(find . -mindepth 1 -maxdepth 1 -exec basename {} \; | sort)
+
+          ZIP_FILE=""
+          for f in antigravity-limits-collector-windows-*.zip; do
+            if [ -f "$f" ]; then
+              ZIP_FILE="$f"
+              break
+            fi
+          done
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::Collector ZIP file not found."
+            exit 1
+          fi
+
+          if [ -f "antigravity-limits-app-release-unsigned.apk" ]; then
+            echo "::error::Unsigned release APK found in tag release download. Production releases must be signed."
+            exit 1
+          fi
+          if [ ! -f "antigravity-limits-app-release-signed.apk" ]; then
+            echo "::error::Signed release APK (antigravity-limits-app-release-signed.apk) missing in tag release download."
+            exit 1
+          fi
+
+          EXPECTED_FILES=$(printf "%s\n" \
+            "SHA256SUMS.txt" \
+            "antigravity-limits-app-debug.apk" \
+            "antigravity-limits-app-release-signed.apk" \
+            "$ZIP_FILE" | sort)
+
+          if [ "$ACTUAL_FILES" != "$EXPECTED_FILES" ]; then
+            echo "::error::Downloaded release artifacts do not match exact expected allowlist (including hidden files)."
+            echo "Expected:"
+            echo "$EXPECTED_FILES"
+            echo "Actual:"
+            echo "$ACTUAL_FILES"
+            exit 1
+          fi
+
+          # 2. Re-verify SHA256 checksums
+          echo "Re-verifying SHA256 checksums..."
+          sha256sum -c SHA256SUMS.txt
+
+          # 3. Re-verify Collector ZIP strict 49-entry allowlist
+          ZIP_ENTRIES=$(unzip -Z1 "$ZIP_FILE" | grep -v '/$' | sort)
+          EXPECTED_ZIP_ENTRIES=$(printf "%s\n" \
+            "collector/LICENSE" \
+            "collector/LaunchHiddenCollector.bat" \
+            "collector/LimitsCollectorControl.bat" \
+            "collector/LimitsCollectorControl.ps1" \
+            "collector/LimitsCollectorSetup.bat" \
+            "collector/ManageWindowsCollectorTask.ps1" \
+            "collector/README.md" \
+            "collector/package_manifest.json" \
+            "collector/query_language_servers.ps1" \
+            "collector/query_process_command_line.ps1" \
+            "collector/antigravity_collector.py" \
+            "collector/docs/USER_MANUAL.md" \
+            "collector/run_collector.bat" \
+            "collector/runtime/LICENSE.txt" \
+            "collector/runtime/_asyncio.pyd" \
+            "collector/runtime/_bz2.pyd" \
+            "collector/runtime/_ctypes.pyd" \
+            "collector/runtime/_decimal.pyd" \
+            "collector/runtime/_elementtree.pyd" \
+            "collector/runtime/_hashlib.pyd" \
+            "collector/runtime/_lzma.pyd" \
+            "collector/runtime/_msi.pyd" \
+            "collector/runtime/_multiprocessing.pyd" \
+            "collector/runtime/_overlapped.pyd" \
+            "collector/runtime/_queue.pyd" \
+            "collector/runtime/_socket.pyd" \
+            "collector/runtime/_sqlite3.pyd" \
+            "collector/runtime/_ssl.pyd" \
+            "collector/runtime/_uuid.pyd" \
+            "collector/runtime/_wmi.pyd" \
+            "collector/runtime/_zoneinfo.pyd" \
+            "collector/runtime/libcrypto-3.dll" \
+            "collector/runtime/libffi-8.dll" \
+            "collector/runtime/libssl-3.dll" \
+            "collector/runtime/pyexpat.pyd" \
+            "collector/runtime/python.cat" \
+            "collector/runtime/python.exe" \
+            "collector/runtime/python3.dll" \
+            "collector/runtime/python312._pth" \
+            "collector/runtime/python312.dll" \
+            "collector/runtime/python312.zip" \
+            "collector/runtime/pythonw.exe" \
+            "collector/runtime/select.pyd" \
+            "collector/runtime/sqlite3.dll" \
+            "collector/runtime/unicodedata.pyd" \
+            "collector/runtime/vcruntime140.dll" \
+            "collector/runtime/vcruntime140_1.dll" \
+            "collector/runtime/winsound.pyd" \
+            "collector/start_and_verify_collector.ps1" | sort)
+
+          if [ "$ZIP_ENTRIES" != "$EXPECTED_ZIP_ENTRIES" ]; then
+            echo "::error::Collector ZIP entries failed publish revalidation."
+            echo "Expected:"
+            echo "$EXPECTED_ZIP_ENTRIES"
+            echo "Actual:"
+            echo "$ZIP_ENTRIES"
+            exit 1
+          fi
+
+          # 4. Cryptographically re-verify signature on signed release APK
+          BUILD_TOOLS_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}/build-tools"
+          BUILD_TOOLS_DIR=$(find "$BUILD_TOOLS_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          if [ -x "$APKSIGNER" ]; then
+            echo "Re-verifying signed release APK signature..."
+            "$APKSIGNER" verify --verbose --print-certs antigravity-limits-app-release-signed.apk
+          else
+            echo "::error::apksigner not found for signed APK publish revalidation."
+            exit 1
+          fi
+
+          echo "All publish revalidation gates passed successfully."
+          cd ..
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@c062e08bd532815e2082a85e87e3ef29c3e6d191 # v2.0.8
+        with:
+          files: |
+            release_download/*
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-rc') }}
+          generate_release_notes: true
+          body: |
+            ### Release Assets & Verification
+            - `antigravity-limits-app-release-signed.apk`: Signed Android APK (`versionName 1.0`, `versionCode 11`). Enable **Install unknown apps** for your file manager/browser and keep **Google Play Protect enabled** (if Play Protect blocks the APK as unsafe, stop and seek support).
+            - `antigravity-limits-collector-windows-${{ github.ref_name }}.zip`: Bundled Windows collector. Extract and run `collector\LimitsCollectorSetup.bat`.
+            - `SHA256SUMS.txt`: SHA-256 checksum manifest — verify before installing.

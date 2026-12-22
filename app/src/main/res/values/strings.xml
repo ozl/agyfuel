@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">AGYFuel</string>
+    <string name="widget_name">AGYFuel</string>
+    <string name="widget_small_label">AGYFuel (Small)</string>
+    <string name="widget_medium_label">AGYFuel (Medium)</string>
+    <string name="widget_large_label">AGYFuel (Large)</string>
+    <string name="widget_description">Live quota rings and reset countdowns for Antigravity models</string>
+    <string name="widget_small_description">Small (2×2) live quota ring and reset countdown</string>
+    <string name="widget_medium_description">Medium (4×2) dual quota gauges and countdown</string>
+    <string name="widget_large_description">Large (4×4) full dashboard with models and sync</string>
+</resources>

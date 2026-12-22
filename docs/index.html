@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#070b08" />
+  <link rel="icon" type="image/jpeg" href="assets/agyfuel-icon.jpg" />
+  <title>AGYFuel — Quota Widget for Google Antigravity and OpenAI Codex</title>
+  <meta name="description" content="Privacy-focused, fail-closed Android home screen widgets and companion Windows collector for monitoring Google Antigravity and OpenAI Codex quota limits." />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #060a07;
+      --bg-elev: #0c140e;
+      --bg-card: #101a13;
+      --bg-code: #08100a;
+      --border: #284231;
+      --border-strong: #3d6b4d;
+      --text: #eef6f0;
+      --text-muted: #b0c7b7;
+      --accent: #3be07c;
+      --accent-soft: #13311e;
+      --accent-text: #04150a;
+      --warn-bg: #1e190b;
+      --warn-border: #8a6d28;
+      --warn-text: #f3d78a;
+      --radius: 14px;
+      --radius-sm: 9px;
+      --maxw: 1120px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: var(--sans);
+      font-size: 1rem;
+      line-height: 1.6;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse 80% 42% at 50% -8%, rgba(59, 224, 124, 0.16), transparent 62%),
+        var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+    }
+
+    a:hover, a:focus-visible {
+      color: #79f2a8;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      z-index: 10;
+      padding: 0.75rem 1rem;
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 700;
+    }
+
+    .skip-link:focus {
+      left: 1rem;
+      top: 1rem;
+    }
+
+    .wrap {
+      width: min(100% - 2rem, var(--maxw));
+      margin-inline: auto;
+    }
+
+    /* Header / Nav */
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(6, 10, 7, 0.9);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.25rem;
+      padding: 0.8rem 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 750;
+      letter-spacing: 0.01em;
+    }
+
+    .brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      object-fit: cover;
+      aspect-ratio: 1 / 1;
+      display: block;
+    }
+
+    nav ul {
+      display: flex;
+      flex-wrap: wrap;
+      list-style: none;
+      gap: 0.25rem 1rem;
+      margin: 0;
+      padding: 0;
+      font-size: 0.94rem;
+    }
+
+    nav a {
+      color: var(--text-muted);
+      text-decoration: none;
+      padding: 0.25rem 0;
+      display: inline-block;
+    }
+
+    nav a:hover, nav a:focus-visible {
+      color: var(--text);
+    }
+
+    /* Hero */
+    .hero {
+      padding: clamp(2.5rem, 6vw, 4.75rem) 0 clamp(2rem, 4vw, 3.25rem);
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+      gap: clamp(1.5rem, 4vw, 3rem);
+      align-items: center;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      border: 1px solid var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 1.1rem;
+    }
+
+    h1 {
+      margin: 0 0 0.75rem;
+      font-size: clamp(2rem, 1.4rem + 2.6vw, 3.5rem);
+      line-height: 1.1;
+      letter-spacing: -0.025em;
+    }
+
+    .tagline {
+      margin: 0 0 1.4rem;
+      font-size: clamp(1.05rem, 0.95rem + 0.5vw, 1.25rem);
+      color: var(--text-muted);
+      max-width: 58ch;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      margin-bottom: 1.6rem;
+    }
+
+    .hero-meta code {
+      color: var(--text);
+    }
+
+    .download-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 0.85rem;
+    }
+
+    .btn-pending {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.72rem 1.05rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-family: var(--sans);
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: not-allowed;
+    }
+
+    .btn-pending.primary {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--text);
+    }
+
+    .download-note {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      max-width: 62ch;
+    }
+
+    .hero-card {
+      justify-self: center;
+      width: min(100%, 300px);
+      padding: 1.5rem;
+      border-radius: 22px;
+      border: 1px solid var(--border-strong);
+      background: linear-gradient(180deg, #101e14 0%, #09110b 100%);
+      text-align: center;
+    }
+
+    .hero-card img {
+      width: 100%;
+      max-width: 184px;
+      height: auto;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      border-radius: 28px;
+      border: 1px solid var(--border-strong);
+      margin: 0 auto 1rem;
+      display: block;
+    }
+
+    .hero-card-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin: 0 0 0.25rem;
+    }
+
+    .hero-card-sub {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    /* Sections */
+    section {
+      padding: clamp(2rem, 4.5vw, 3.25rem) 0;
+      border-top: 1px solid var(--border);
+    }
+
+    h2 {
+      margin: 0 0 0.5rem;
+      font-size: clamp(1.45rem, 1.2rem + 1vw, 2rem);
+      line-height: 1.2;
+      letter-spacing: -0.015em;
+    }
+
+    h3 {
+      margin: 0 0 0.6rem;
+      font-size: 1.15rem;
+      line-height: 1.3;
+    }
+
+    .section-lead {
+      margin: 0 0 1.5rem;
+      color: var(--text-muted);
+      max-width: 68ch;
+    }
+
+    /* Showcase Grid */
+    .showcase-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+      align-items: stretch;
+    }
+
+    .showcase-card {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-width: 0;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      overflow: hidden;
+    }
+
+    .placeholder-frame {
+      position: relative;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 1.25rem;
+      aspect-ratio: 4 / 3;
+      background:
+        repeating-linear-gradient(
+          -45deg,
+          rgba(59, 224, 124, 0.045) 0 10px,
+          transparent 10px 20px
+        ),
+        linear-gradient(180deg, #0b140e 0%, #070d09 100%);
+      border-bottom: 1px dashed var(--border-strong);
+      overflow: hidden;
+    }
+
+    .placeholder-frame.has-img {
+      padding: 0.5rem;
+      background: #070d09;
+      border-bottom-style: solid;
+    }
+
+    .placeholder-frame.has-img .placeholder-copy {
+      display: none;
+    }
+
+    .showcase-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      padding: 0.5rem;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    .placeholder-frame.has-img .showcase-img {
+      opacity: 1;
+    }
+
+    .showcase-img[hidden] {
+      display: none;
+    }
+
+    .placeholder-badge {
+      display: inline-block;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elev);
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 0.55rem;
+    }
+
+    .placeholder-hint {
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .showcase-card figcaption {
+      padding: 0.9rem 1rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      flex: 1;
+    }
+
+    .showcase-title {
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
+
+    .showcase-path {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      overflow-wrap: anywhere;
+    }
+
+    /* Two-part install guide */
+    .install-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem;
+    }
+
+    .panel {
+      min-width: 0;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      padding: 1.35rem;
+    }
+
+    .step-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border-strong);
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 0.65rem;
+    }
+
+    ol.steps, ul.bullets {
+      margin: 0.5rem 0 0;
+      padding-left: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    li strong {
+      color: var(--text);
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      padding: 0.1rem 0.35rem;
+      border-radius: 5px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      color: #d6f5e1;
+      overflow-wrap: anywhere;
+    }
+
+    pre {
+      margin: 0.75rem 0 0;
+      padding: 0.85rem 1rem;
+      max-width: 100%;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-code);
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      line-height: 1.5;
+      color: #d6f5e1;
+    }
+
+    pre code {
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    .callout {
+      margin-top: 1.25rem;
+      padding: 1rem 1.15rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--text);
+      font-size: 0.94rem;
+    }
+
+    .callout strong {
+      color: var(--warn-text);
+    }
+
+    .transport-list {
+      margin-top: 1rem;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .transport-item {
+      min-width: 0;
+      padding: 0.85rem 1rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      font-size: 0.92rem;
+    }
+
+    /* Privacy & Checksums */
+    .privacy-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+    }
+
+    .privacy-card {
+      min-width: 0;
+      padding: 1.15rem 1.25rem;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    .privacy-card h3 {
+      color: var(--accent);
+      font-size: 1.02rem;
+    }
+
+    .privacy-card p {
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 0.94rem;
+    }
+
+    .checksum-box {
+      min-width: 0;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      padding: 1.25rem 1.35rem;
+    }
+
+    .checksum-box p {
+      margin: 0 0 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .checksum-box p:last-child {
+      margin-bottom: 0;
+    }
+
+    .manifest-list {
+      margin: 0.5rem 0 0.85rem;
+      padding-left: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      color: var(--text);
+      font-size: 0.94rem;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem 0 2.25rem;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+      align-items: center;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+    }
+
+    @media (min-width: 1024px) {
+      .showcase-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 820px) {
+      .hero {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .hero-card {
+        order: -1;
+        width: min(100%, 240px);
+        padding: 1.15rem;
+      }
+
+      .install-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (forced-colors: active) {
+      header, .panel, .privacy-card, .showcase-card, .hero-card,
+      .transport-item, .checksum-box, .callout, .status-pill,
+      .btn-pending, .placeholder-badge, .step-badge, code, pre {
+        border: 1px solid CanvasText;
+        background: Canvas;
+        color: CanvasText;
+      }
+      .placeholder-frame {
+        background: Canvas;
+        border-bottom: 1px dashed CanvasText;
+      }
+      a {
+        color: LinkText;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="#top">
+        <img src="assets/agyfuel-icon.jpg" alt="AGYFuel app icon" width="34" height="34" />
+        <span>AGYFuel</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul>
+          <li><a href="#showcase">Showcase</a></li>
+          <li><a href="#install">Install Guide</a></li>
+          <li><a href="#privacy">Privacy &amp; Security</a></li>
+          <li><a href="#checksums">Checksums</a></li>
+          <li><a href="USER_MANUAL.md">Manual</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <section class="hero" id="top" style="border-top: 0;">
+        <div>
+          <div class="status-pill" role="status">
+            <span aria-hidden="true">&#9679;</span>
+            <span>Private pre-launch — public v1.0 release pending</span>
+          </div>
+          <h1>AGYFuel</h1>
+          <p class="tagline">
+            Privacy-first Android home screen widgets and a local Windows collector for monitoring Google Antigravity and OpenAI Codex quota limits.
+          </p>
+          <div class="hero-meta">
+            <span>Target release: <code>v1.0</code></span>
+            <span>Android: <code>versionName 1.0</code> / <code>versionCode 11</code></span>
+            <span>Requires Android 8.0+ (API 26) &amp; Windows 10/11</span>
+          </div>
+
+          <div class="download-row" aria-label="Planned v1.0 release downloads (not yet published)">
+            <button type="button" class="btn-pending primary" disabled aria-disabled="true">
+              <span aria-hidden="true">&#9203;</span>
+              <span>Android APK (Pending Public Release)</span>
+            </button>
+            <button type="button" class="btn-pending" disabled aria-disabled="true">
+              <span aria-hidden="true">&#9203;</span>
+              <span>Windows Collector ZIP (Pending)</span>
+            </button>
+            <button type="button" class="btn-pending" disabled aria-disabled="true">
+              <span aria-hidden="true">&#9203;</span>
+              <span>SHA256SUMS.txt (Pending)</span>
+            </button>
+          </div>
+          <p class="download-note">
+            Download links are intentionally disabled until the public <code>v1.0</code> repository and GitHub Release are published. Planned filenames:
+            <code>antigravity-limits-app-release-signed.apk</code>,
+            <code>antigravity-limits-collector-windows-v1.0.zip</code>, and
+            <code>SHA256SUMS.txt</code>.
+          </p>
+        </div>
+
+        <aside class="hero-card" aria-label="AGYFuel app emblem">
+          <img src="assets/agyfuel-icon.jpg" alt="AGYFuel dark green fuel-gauge icon" width="184" height="184" />
+          <p class="hero-card-title">AGYFuel</p>
+          <p class="hero-card-sub">Small 2&times;2 &middot; Medium 4&times;2 &middot; Large 4&times;4</p>
+        </aside>
+      </section>
+
+      <section id="showcase" aria-labelledby="showcase-heading">
+        <h2 id="showcase-heading">Showcase Preview</h2>
+        <p class="section-lead">
+          Responsive Jetpack Glance home screen widgets, live companion dashboard, and one-time pairing wizard. Redacted showcase PNGs will appear in these reserved slots when published (no device captures are embedded here).
+        </p>
+
+        <div class="showcase-grid">
+          <figure class="showcase-card">
+            <div class="placeholder-frame">
+              <div class="placeholder-copy">
+                <span class="placeholder-badge">Slot: 2&times;2 Widget</span>
+                <p class="placeholder-hint">Active model, primary quota ring &amp; 5-hour countdown.</p>
+              </div>
+              <img class="showcase-img" src="assets/showcase/widget-small.png" alt="AGYFuel Small 2×2 home screen widget" loading="lazy" onerror="this.hidden=true" />
+            </div>
+            <figcaption>
+              <span class="showcase-title">Small Widget (2&times;2)</span>
+              <span class="showcase-path">assets/showcase/widget-small.png</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <div class="placeholder-frame">
+              <div class="placeholder-copy">
+                <span class="placeholder-badge">Slot: 4&times;2 Widget</span>
+                <p class="placeholder-hint">Compact wide view with 5-hour &amp; weekly gauges.</p>
+              </div>
+              <img class="showcase-img" src="assets/showcase/widget-medium.png" alt="AGYFuel Medium 4×2 home screen widget" loading="lazy" onerror="this.hidden=true" />
+            </div>
+            <figcaption>
+              <span class="showcase-title">Medium Widget (4&times;2)</span>
+              <span class="showcase-path">assets/showcase/widget-medium.png</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <div class="placeholder-frame">
+              <div class="placeholder-copy">
+                <span class="placeholder-badge">Slot: 4&times;4 Widget</span>
+                <p class="placeholder-hint">Gemini &amp; Claude pools, Codex status &amp; OpenAI spend.</p>
+              </div>
+              <img class="showcase-img" src="assets/showcase/widget-large.png" alt="AGYFuel Large 4×4 home screen widget" loading="lazy" onerror="this.hidden=true" />
+            </div>
+            <figcaption>
+              <span class="showcase-title">Large Widget (4&times;4)</span>
+              <span class="showcase-path">assets/showcase/widget-large.png</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <div class="placeholder-frame">
+              <div class="placeholder-copy">
+                <span class="placeholder-badge">Slot: Dashboard</span>
+                <p class="placeholder-hint">Source status, active model, standby list &amp; quota cards.</p>
+              </div>
+              <img class="showcase-img" src="assets/showcase/dashboard-live.png" alt="AGYFuel live companion dashboard" loading="lazy" onerror="this.hidden=true" />
+            </div>
+            <figcaption>
+              <span class="showcase-title">Live Dashboard</span>
+              <span class="showcase-path">assets/showcase/dashboard-live.png</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <div class="placeholder-frame">
+              <div class="placeholder-copy">
+                <span class="placeholder-badge">Slot: Pairing Flow</span>
+                <p class="placeholder-hint">Optional QR scan or manual HTTPS URL + 6-digit PIN.</p>
+              </div>
+              <img class="showcase-img" src="assets/showcase/pairing-setup.png" alt="AGYFuel pairing setup wizard" loading="lazy" onerror="this.hidden=true" />
+            </div>
+            <figcaption>
+              <span class="showcase-title">Pairing Setup Wizard</span>
+              <span class="showcase-path">assets/showcase/pairing-setup.png</span>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="install" aria-labelledby="install-heading">
+        <h2 id="install-heading">Two-Part Install Guide</h2>
+        <p class="section-lead">
+          AGYFuel pairs a local Windows collector bridge with the Android companion app. Follow both parts after verifying release checksums.
+        </p>
+
+        <div class="install-grid">
+          <article class="panel" aria-labelledby="win-heading">
+            <span class="step-badge">Part 1 &middot; Windows 10/11 (64-bit)</span>
+            <h3 id="win-heading">Windows Collector Setup</h3>
+            <ol class="steps">
+              <li>
+                Verify the SHA-256 checksum of <code>antigravity-limits-collector-windows-v1.0.zip</code> against <code>SHA256SUMS.txt</code>, then extract the archive.
+              </li>
+              <li>
+                Run <code>collector\LimitsCollectorSetup.bat</code>. It detects the bundled Python runtime (<code>runtime\pythonw.exe</code>) or Python 3.10+ on <code>PATH</code>, registers the <code>\AntigravityLimitsCollector_Windows</code> scheduled task, removes any legacy <code>AntigravityLimitsBridge.vbs</code> Startup shortcut, initializes DPAPI credentials, and starts the listener strictly on <code>127.0.0.1:8765</code>.
+              </li>
+              <li>
+                Choose an operator-managed HTTPS route to reach <code>127.0.0.1:8765</code> from your phone (details below).
+              </li>
+              <li>
+                Open <code>collector\LimitsCollectorControl.bat</code> and select <strong>Connect a phone</strong> to display an ephemeral QR code and 6-digit PIN (or run <code>python collector/antigravity_collector.py --pair</code> / <code>--qr-pair</code>).
+              </li>
+            </ol>
+            <pre><code># Verify listener on Windows (PowerShell)
+Get-NetTCPConnection -LocalPort 8765 | Select-Object LocalAddress, LocalPort, OwningProcess, State</code></pre>
+          </article>
+
+          <article class="panel" aria-labelledby="android-heading">
+            <span class="step-badge">Part 2 &middot; Android 8.0+ (API 26)</span>
+            <h3 id="android-heading">Android App &amp; Pairing</h3>
+            <ol class="steps">
+              <li>
+                Verify the SHA-256 checksum of <code>antigravity-limits-app-release-signed.apk</code> against <code>SHA256SUMS.txt</code> before installing.
+              </li>
+              <li>
+                When sideloading, enable <strong>Install unknown apps</strong> for your browser or file manager. <strong>Keep Google Play Protect enabled</strong> — if Play Protect flags the APK as unsafe, stop and seek support rather than disabling it.
+              </li>
+              <li>
+                Open <strong>AGYFuel</strong>. In Step 2 of the setup wizard, enter your collector HTTPS URL (for example <code>https://your-domain.example/quota</code>) or tap <strong>Scan pairing QR</strong> (requires Google Play services; manual entry stays available if unavailable).
+              </li>
+              <li>
+                Review the URL and 6-digit single-use PIN, tap <strong>Pair</strong>, and pin widgets from the picker: <strong>AGYFuel (Small)</strong>, <strong>AGYFuel (Medium)</strong>, or <strong>AGYFuel (Large)</strong>.
+              </li>
+            </ol>
+            <div class="callout" role="note">
+              <strong>Sideload Safety:</strong> Never install unsigned CI dry-run APKs for daily use, and never bypass Play Protect warnings.
+            </div>
+          </article>
+        </div>
+
+        <div class="panel" style="margin-top: 1.25rem;" aria-labelledby="transport-heading">
+          <h3 id="transport-heading">Supported Phone Connectivity Routes</h3>
+          <p style="margin: 0; color: var(--text-muted); font-size: 0.94rem;">
+            Because the collector binds strictly to <code>127.0.0.1:8765</code>, a phone on Wi-Fi cannot connect directly to localhost. Remote cleartext HTTP is blocked by the app and Android Network Security Config.
+          </p>
+          <div class="transport-list">
+            <div class="transport-item">
+              <strong>Cloudflare Tunnel</strong><br />
+              Route an operator-owned hostname (e.g., <code>https://your-domain.example/quota</code>) to <code>http://127.0.0.1:8765</code> via <code>cloudflared</code>.
+            </div>
+            <div class="transport-item">
+              <strong>Tailscale Serve (No Funnel)</strong><br />
+              Run <code>tailscale serve --bg 8765</code> (keep Funnel off) and use <code>https://&lt;machine&gt;.&lt;tailnet&gt;.ts.net/quota</code> within your tailnet.
+            </div>
+            <div class="transport-item">
+              <strong>Private VPN + TLS Proxy</strong><br />
+              Terminate HTTPS in front of <code>127.0.0.1:8765</code> with Caddy or Nginx over WireGuard or a private network.
+            </div>
+            <div class="transport-item">
+              <strong>USB Debugging (Local)</strong><br />
+              Run <code>adb reverse tcp:8765 tcp:8765</code> and configure <code>http://127.0.0.1:8765/quota</code> in the app.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="privacy" aria-labelledby="privacy-heading">
+        <h2 id="privacy-heading">Privacy &amp; Security Boundaries</h2>
+        <p class="section-lead">
+          Designed to fail closed: no hardcoded cloud endpoints, no project-operated telemetry backend, and strict separation between workstation credentials and mobile storage.
+        </p>
+
+        <div class="privacy-grid">
+          <article class="privacy-card">
+            <h3>Loopback-Only Collector</h3>
+            <p>
+              <code>antigravity_collector.py</code> binds strictly to <code>127.0.0.1:8765</code> — never <code>0.0.0.0</code> — and enforces a <code>60 req/min</code> origin rate limit. Unavailable quota buckets stay unavailable instead of showing <code>0%</code>.
+            </p>
+          </article>
+
+          <article class="privacy-card">
+            <h3>No Project Telemetry Cloud</h3>
+            <p>
+              The collector does not upload data to any project-operated cloud service. If you configure a remote tunnel or reverse proxy (such as Cloudflare Tunnel or Tailscale Serve), that provider terminates HTTPS and may process traffic or connection metadata under its own terms.
+            </p>
+          </article>
+
+          <article class="privacy-card">
+            <h3>Encrypted Storage at Rest</h3>
+            <p>
+              On Windows, bridge bearer tokens and optional OpenAI Admin keys are encrypted with user-bound Windows DPAPI (<code>CryptProtectData</code>). On Android, the paired bridge token is encrypted with 256-bit AES-GCM via <code>AndroidKeyStore</code> (hardware isolation depends on the device; StrongBox is not explicitly required).
+            </p>
+          </article>
+
+          <article class="privacy-card">
+            <h3>Ephemeral Pairing &amp; Isolation</h3>
+            <p>
+              Provider credentials, CSRF tokens, and OpenAI Admin keys never leave the workstation. Pairing uses a single-use 6-digit PIN (5-minute TTL, max 3 attempts, salted SHA-256). The QR payload holds only the endpoint URL, PIN, and expiry — never the long-lived bearer token.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="checksums" aria-labelledby="checksums-heading">
+        <h2 id="checksums-heading">Checksum Verification</h2>
+        <div class="checksum-box">
+          <p>
+            Every published GitHub Release includes <code>SHA256SUMS.txt</code> alongside the build artifacts. Verify SHA-256 digests before extracting the collector or sideloading the APK:
+          </p>
+          <ul class="manifest-list">
+            <li><code>antigravity-limits-app-release-signed.apk</code> — Signed Android APK (<code>versionName 1.0</code>, <code>versionCode 11</code>)</li>
+            <li><code>antigravity-limits-collector-windows-v1.0.zip</code> — Windows collector with bundled Python 3.12 runtime</li>
+            <li><code>SHA256SUMS.txt</code> — Release SHA-256 checksum manifest</li>
+          </ul>
+          <pre><code># Verify all downloaded release files match SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt</code></pre>
+          <p style="margin-top: 0.75rem; font-size: 0.9rem;">
+            On Windows without <code>sha256sum</code>, compute each file&rsquo;s SHA-256 hash using your built-in OS checksum tool and confirm an exact character-for-character match against <code>SHA256SUMS.txt</code>.
+          </p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>AGYFuel &middot; Quota widget for Google Antigravity and OpenAI Codex &middot; MIT License</span>
+      <div class="footer-links">
+        <a href="USER_MANUAL.md">User Manual</a>
+        <a href="CONNECTIVITY_PREREQUISITES.md">Connectivity Guide</a>
+        <a href="QUICK_START.md">Quick Start</a>
+        <a href="LINUX_INSTALLATION.md">Linux Guide</a>
+        <a href="WSL2_INSTALLATION.md">WSL2 Guide</a>
+      </div>
+      <p style="margin: 0; flex-basis: 100%; font-size: 0.84rem; color: var(--text-muted);">
+        AGYFuel is an independent open-source project and is not affiliated with or endorsed by Google or OpenAI.
+      </p>
+    </div>
+  </footer>
+  <script>
+    (function () {
+      var imgs = document.querySelectorAll(".showcase-img");
+      for (var i = 0; i < imgs.length; i++) {
+        (function (img) {
+          var frame = img.closest(".placeholder-frame");
+          function showImage() {
+            img.hidden = false;
+            if (frame) frame.classList.add("has-img");
+          }
+          function showFallback() {
+            img.hidden = true;
+            if (frame) frame.classList.remove("has-img");
+          }
+          img.addEventListener("load", showImage);
+          img.addEventListener("error", showFallback);
+          if (img.complete) {
+            if (img.naturalWidth > 0) showImage();
+            else showFallback();
+          }
+        })(imgs[i]);
+      }
+    })();
+  </script>
+</body>
+</html>

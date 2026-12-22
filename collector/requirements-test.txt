@@ -1,0 +1,3 @@
+# Test-only dependencies for QR verification
+zxing-cpp>=3.1.1
+numpy>=2.0.0
