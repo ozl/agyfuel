@@ -318,18 +318,17 @@ Once paired, the dashboard displays:
 
 The application includes three Jetpack Glance App Widgets.
 
-```text
-Small (2x2)              Medium (4x2)                       Large (4x4)
-┌─────────────────┐      ┌───────────────────────────┐      ┌───────────────────────────────────┐
-│ AGY / NEXUS     │      │ AGY / NEXUS · LIVE • 2m   │      │ AGY / NEXUS             ↺ SYNC    │
-│ 5H          89% │      │ 5H                    89% │      │ 5-HOUR WINDOW   -2%/h  WEEKLY 87% │
-│  ▂▃▅▆▇█         │      │  ▂▃▅▆▇█                   │      │   ▂▃▅▆▇█                 ▂▃▅▆▇█   │
-│ 1h 38m (2:08am) │      │ 1h 38m (2:08am)           │      │ Refill in 1h 38m   Reset in 5d 12h│
-│                 │      │                           │      │ Codex: 75%   OpenAI: Unavailable  │
-│ WEEKLY      87% │      │ WEEKLY                87% │      │ 💡 Next Move: All compute healthy │
-│  ▂▃▅▆▇█         │      │  ▂▃▅▆▇█                   │      │ Active: Gemini 3.7 Flash          │
-└─────────────────┘      └───────────────────────────┘      └───────────────────────────────────┘
-```
+**Small (2×2)**
+
+![AGYFuel Small 2×2 Widget](assets/showcase/widget-small.png)
+
+**Medium (4×2)**
+
+![AGYFuel Medium 4×2 Widget](assets/showcase/widget-medium.png)
+
+**Large (4×4)**
+
+![AGYFuel Large 4×4 Widget](assets/showcase/widget-large.png)
 
 ### Widget Sizes & Layouts
 
