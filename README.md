@@ -1,4 +1,4 @@
-# AGYFuel — Quota Widget for Google Antigravity and OpenAI Codex
+# AGYFuel Quota Widget for Google Antigravity and OpenAI Codex
 
 <p align="center">
   <img src="docs/assets/agyfuel-icon.jpg" alt="AGYFuel icon" width="160" />
