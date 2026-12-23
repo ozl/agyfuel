@@ -49,8 +49,8 @@ Android 홈 화면을 길게 누르고 Widgets를 선택한 뒤 AGYFuel의 Small
 ## 테스트 및 빌드
 
 수집기 테스트: `python -m unittest discover -s collector -p "test_*.py"`  
-Android 단위 테스트: `.gradlew.bat testDebugUnitTest --rerun-tasks`  
-디버그 APK 빌드: `.gradlew.bat assembleDebug`
+Android 단위 테스트: `.\gradlew.bat testDebugUnitTest --rerun-tasks`  
+디버그 APK 빌드: `.\gradlew.bat assembleDebug`
 
 자세한 설치, 프록시 구성, 페어링 및 문제 해결 방법은 [영문 사용자 설명서](docs/USER_MANUAL.md)를 확인하세요.
 
