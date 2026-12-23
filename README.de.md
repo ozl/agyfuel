@@ -49,8 +49,8 @@ Android-Startbildschirm lange drücken, Widgets öffnen, AGYFuel auswählen und 
 ## Tests und Build
 
 Collector-Tests: `python -m unittest discover -s collector -p "test_*.py"`  
-Android-Unit-Tests: `.gradlew.bat testDebugUnitTest --rerun-tasks`  
-Debug-APK bauen: `.gradlew.bat assembleDebug`
+Android-Unit-Tests: `.\gradlew.bat testDebugUnitTest --rerun-tasks`  
+Debug-APK bauen: `.\gradlew.bat assembleDebug`
 
 Die vollständigen Installations-, Proxy-, Kopplungs- und Fehlerbehebungsanleitungen stehen im [englischen Benutzerhandbuch](docs/USER_MANUAL.md).
 
