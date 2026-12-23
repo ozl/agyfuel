@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -180,7 +181,7 @@ class AntigravitySmallGlanceWidget : GlanceAppWidget() {
             val widgetDensity by prefs.widgetDensityFlow.collectAsState(initial = initialDensity)
 
             GlanceTheme(colors = getGlanceColorProviders(themeMode)) {
-                WidgetContainer {
+                SmallWidgetContainer {
                     when {
                         state.sourceStatus == SourceStatus.UNAVAILABLE && state.categories.isEmpty() ->
                             UnavailableWidgetLayout("Refresh unavailable")
@@ -292,12 +293,22 @@ class AntigravityLargeGlanceWidget : GlanceAppWidget() {
 
 @Composable
 fun WidgetContainer(content: @Composable () -> Unit) {
+    WidgetSurface(12.dp, content)
+}
+
+@Composable
+internal fun SmallWidgetContainer(content: @Composable () -> Unit) {
+    WidgetSurface(if (LocalSize.current.height < 120.dp) 6.dp else 12.dp, content)
+}
+
+@Composable
+private fun WidgetSurface(padding: Dp, content: @Composable () -> Unit) {
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(GlanceTheme.colors.surface)
             .cornerRadius(24.dp)
-            .padding(12.dp)
+            .padding(padding)
     ) {
         content()
     }
@@ -317,7 +328,7 @@ fun WidgetRoot(
 ) {
     val size = LocalSize.current
 
-    WidgetContainer {
+    WidgetSurface(if (size.height < 120.dp && size.width < 180.dp) 6.dp else 12.dp) {
         when {
             state.sourceStatus == SourceStatus.UNAVAILABLE && state.categories.isEmpty() ->
                 UnavailableWidgetLayout("Refresh unavailable")
@@ -470,18 +481,18 @@ fun SmallDataCard(
 ) {
     val percentStr = if (percent != null) "$percent%" else "--"
     val countdownStr = WidgetLayoutMetrics.compactSmallCountdown(resetCountdown)
+    val hostHeightDp = LocalSize.current.height
 
     Column(
         modifier = modifier
             .background(GlanceTheme.colors.surfaceVariant)
             .cornerRadius(12.dp)
             .clickable(actionRunCallback<ToggleGraphActionCallback>())
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = if (hostHeightDp < 120.dp) 1.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (graphMode == GraphMode.RING) {
-            val hostHeightDp = LocalSize.current.height
             val useCompactRingRow = hostHeightDp < 180.dp
             val ringBmp = RingBitmapGenerator.generateDonutRingBitmap(
                 percent = percent,
@@ -602,12 +613,11 @@ fun SmallDataCard(
                     text = percentStr,
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurface,
-                        fontSize = 12.sp,
+                        fontSize = if (hostHeightDp < 120.dp) 10.sp else 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
             }
-            Spacer(modifier = GlanceModifier.height(2.dp))
             val colsBmp = RingBitmapGenerator.generateVerticalColumnsBitmap(
                 percent = percent,
                 widthPx = 280,
@@ -617,23 +627,44 @@ fun SmallDataCard(
                 columnCount = 7,
                 cornerRadius = 4f
             )
-            Image(
-                provider = ImageProvider(colsBmp),
-                contentDescription = label,
-                modifier = GlanceModifier.fillMaxWidth().height(18.dp)
-            )
-            Spacer(modifier = GlanceModifier.height(2.dp))
-            Text(
-                text = countdownStr,
-                style = TextStyle(
-                    color = GlanceTheme.colors.primary,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                maxLines = 1
-            )
+            if (hostHeightDp < 180.dp) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        provider = ImageProvider(colsBmp),
+                        contentDescription = label,
+                        modifier = GlanceModifier.defaultWeight().height(10.dp)
+                    )
+                    Spacer(modifier = GlanceModifier.width(4.dp))
+                    SmallBarCountdown(countdownStr)
+                }
+            } else {
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                Image(
+                    provider = ImageProvider(colsBmp),
+                    contentDescription = label,
+                    modifier = GlanceModifier.fillMaxWidth().height(18.dp)
+                )
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                SmallBarCountdown(countdownStr)
+            }
         }
     }
+}
+
+@Composable
+private fun SmallBarCountdown(text: String) {
+    Text(
+        text = text,
+        style = TextStyle(
+            color = GlanceTheme.colors.primary,
+            fontSize = WidgetLayoutMetrics.SMALL_COUNTDOWN_SP.sp,
+            fontWeight = FontWeight.Medium
+        ),
+        maxLines = 1
+    )
 }
 
 @Composable
