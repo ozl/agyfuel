@@ -37,7 +37,7 @@ class SmallWidgetRenderTest {
         override suspend fun provideGlance(context: Context, id: GlanceId) {
             provideContent {
                 GlanceTheme {
-                    WidgetContainer {
+                    SmallWidgetContainer {
                         SmallWidgetLayout(
                             state = QuotaUtils.createInitialState(),
                             graphMode = mode,
