@@ -49,8 +49,8 @@ Android のホーム画面を長押しして Widgets を選び、AGYFuel の Sma
 ## テストとビルド
 
 コレクターのテスト: `python -m unittest discover -s collector -p "test_*.py"`  
-Android 単体テスト: `.gradlew.bat testDebugUnitTest --rerun-tasks`  
-デバッグ APK のビルド: `.gradlew.bat assembleDebug`
+Android 単体テスト: `.\gradlew.bat testDebugUnitTest --rerun-tasks`  
+デバッグ APK のビルド: `.\gradlew.bat assembleDebug`
 
 詳しいインストール、プロキシ設定、ペアリング、トラブルシューティングは[英語のユーザーマニュアル](docs/USER_MANUAL.md)を参照してください。
 
