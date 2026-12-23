@@ -15,7 +15,7 @@ Quota Widget for Google Antigravity and OpenAI Codex
 
 A privacy-focused, real-time Android home screen widget and companion dashboard for monitoring Google Antigravity and OpenAI Codex quota limits, rate windows, model availability, and API spend.
 
-> 📖 **[Read the Full User Manual](docs/USER_MANUAL.md)** for complete installation, HTTPS reverse proxy configuration, pairing, and troubleshooting instructions.
+> 📖 **[Read the Full User Manual (English only)](docs/USER_MANUAL.md)** for complete installation, HTTPS reverse proxy configuration, pairing, and troubleshooting instructions.
 
 ---
 
@@ -193,13 +193,13 @@ python -m unittest discover -s collector -p "test_*.py"
 ### Android Unit Tests
 Run Android unit tests:
 ```cmd
-.\\gradlew.bat testDebugUnitTest --rerun-tasks
+.\gradlew.bat testDebugUnitTest --rerun-tasks
 ```
 
 ### Build Android Debug APK
 Build the debug APK:
 ```cmd
-.\\gradlew.bat assembleDebug
+.\gradlew.bat assembleDebug
 ```
 The output APK will be generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
