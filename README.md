@@ -1,5 +1,7 @@
-# AGYFuel 
+# AGYFuel
 Quota Widget for Google Antigravity and OpenAI Codex
+
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Italiano](README.it.md)
 
 <p align="center">
   <img src="docs/assets/agyfuel-icon.jpg" alt="AGYFuel icon" width="160" />
@@ -13,7 +15,7 @@ Quota Widget for Google Antigravity and OpenAI Codex
 
 A privacy-focused, real-time Android home screen widget and companion dashboard for monitoring Google Antigravity and OpenAI Codex quota limits, rate windows, model availability, and API spend.
 
-> 📖 **[Read the Full User Manual](docs/USER_MANUAL.md)** for complete installation, HTTPS reverse proxy configuration, pairing, and troubleshooting instructions.
+> 📖 **[Read the Full User Manual (English only)](docs/USER_MANUAL.md)** for complete installation, HTTPS reverse proxy configuration, pairing, and troubleshooting instructions.
 
 ---
 
@@ -37,7 +39,7 @@ AGYFuel collects Antigravity account quota status on your Windows workstation an
 - **One-Time Pairing**: 6-digit cryptographic pairing exchange without manually copying long tokens.
 - **Release status**: `v1.0` (Android `versionName = "1.0"`, `versionCode = 11`).
 - **Release assets & verification**: Download `antigravity-limits-app-release-signed.apk`, `antigravity-limits-collector-windows-<version>.zip`, and `SHA256SUMS.txt` from the GitHub Release, and verify checksums before installing.
-  - **Windows**: Extract `antigravity-limits-collector-windows-<version>.zip` and run `collector\LimitsCollectorSetup.bat`.
+  - **Windows**: Extract `antigravity-limits-collector-windows-<version>.zip` and run `collector\\LimitsCollectorSetup.bat`.
   - **Android sideload**: Enable **"Install unknown apps"** for your file manager/browser to install `antigravity-limits-app-release-signed.apk` (appears in the launcher as **AGYFuel** and in the widget picker as **AGYFuel (Small)**, **AGYFuel (Medium)**, and **AGYFuel (Large)**). Keep **Google Play Protect enabled**; if Play Protect blocks the APK as unsafe, stop and seek support.
 
 ---
@@ -160,12 +162,6 @@ limits.internal.example.com {
    ```cmd
    python collector/antigravity_collector.py --pair
    ```
-   ```text
-   =======================================================
-     ONE-TIME PAIRING CODE : 849201
-     Valid for 5 minutes (single-use, max 3 attempts)
-   =======================================================
-   ```
 2. Open the **AGYFuel** Android application.
 3. Tap **Settings** (gear icon) in the top-right corner.
 4. Enter your secure Bridge URL (e.g., `https://limits.example.com/quota`).
@@ -234,5 +230,3 @@ The output APK will be generated at `app/build/outputs/apk/debug/app-debug.apk`.
 This project is licensed under the [MIT License](LICENSE).
 
 > AGYFuel is an independent open-source project and is not affiliated with or endorsed by Google or OpenAI.
-
-
