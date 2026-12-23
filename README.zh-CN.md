@@ -49,8 +49,8 @@ run_collector.bat
 ## 测试与构建
 
 采集器测试：`python -m unittest discover -s collector -p "test_*.py"`  
-Android 单元测试：`.gradlew.bat testDebugUnitTest --rerun-tasks`  
-构建调试 APK：`.gradlew.bat assembleDebug`
+Android 单元测试：`.\gradlew.bat testDebugUnitTest --rerun-tasks`  
+构建调试 APK：`.\gradlew.bat assembleDebug`
 
 完整安装、代理配置、配对和故障排除说明见[英文用户手册](docs/USER_MANUAL.md)。
 
