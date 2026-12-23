@@ -49,8 +49,8 @@ Mantén pulsada la pantalla de inicio de Android, abre Widgets, elige AGYFuel y 
 ## Pruebas y compilación
 
 Pruebas del recopilador: `python -m unittest discover -s collector -p "test_*.py"`  
-Pruebas unitarias Android: `.gradlew.bat testDebugUnitTest --rerun-tasks`  
-Compilar APK de depuración: `.gradlew.bat assembleDebug`
+Pruebas unitarias Android: `.\gradlew.bat testDebugUnitTest --rerun-tasks`  
+Compilar APK de depuración: `.\gradlew.bat assembleDebug`
 
 Consulta el [manual de usuario en inglés](docs/USER_MANUAL.md) para la instalación completa, configuración del proxy, emparejamiento y resolución de problemas.
 
