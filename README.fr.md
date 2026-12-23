@@ -49,8 +49,8 @@ Appuyez longuement sur l’écran d’accueil Android, ouvrez Widgets, choisisse
 ## Tests et compilation
 
 Tests du collecteur : `python -m unittest discover -s collector -p "test_*.py"`  
-Tests unitaires Android : `.gradlew.bat testDebugUnitTest --rerun-tasks`  
-Compilation de l’APK debug : `.gradlew.bat assembleDebug`
+Tests unitaires Android : `.\gradlew.bat testDebugUnitTest --rerun-tasks`  
+Compilation de l’APK debug : `.\gradlew.bat assembleDebug`
 
 Consultez le [manuel utilisateur en anglais](docs/USER_MANUAL.md) pour l’installation complète, le proxy, le jumelage et le dépannage.
 
