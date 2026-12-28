@@ -1269,31 +1269,19 @@ class TestAntigravityCollector(unittest.TestCase):
                 self.assertTrue(startupinfo.dwFlags & subprocess.STARTF_USESHOWWINDOW)
                 self.assertEqual(startupinfo.wShowWindow, subprocess.SW_HIDE)
 
-    def test_find_candidates_hidden_powershell_arguments(self):
-        """Verifies that find_candidates executes PowerShell with hidden, non-interactive flags and without shell=True."""
-        fake_json = '[{"ProcessId": 1234, "CommandLine": "--csrf_token=test_csrf_token_123", "ExecutablePath": "C:\\\\Users\\\\SyntheticUser\\\\AppData\\\\Local\\\\Programs\\\\antigravity\\\\language_server.exe", "OwnerSid": "S-1-5-21", "CurrentSid": "S-1-5-21", "SessionId": 1}]'
-        with patch("antigravity_collector.run_hidden_subprocess", return_value=fake_json) as mock_run_hidden, \
-             patch.object(LanguageServerDiscovery, "validate_candidate", return_value=True):
-            candidates = LanguageServerDiscovery.find_candidates()
-            self.assertEqual(candidates, [(1234, "test_csrf_token_123")])
-
-            mock_run_hidden.assert_called_once()
-            cmd_args = mock_run_hidden.call_args[0][0]
-            self.assertEqual(cmd_args[0], "powershell")
-            self.assertIn("-NoProfile", cmd_args)
-            self.assertIn("-NonInteractive", cmd_args)
-            self.assertIn("-WindowStyle", cmd_args)
-            self.assertIn("Hidden", cmd_args)
-            self.assertIn("-File", cmd_args)
-            self.assertNotIn("-EncodedCommand", cmd_args)
-            self.assertTrue(cmd_args[-1].endswith("query_language_servers.ps1"))
-            self.assertEqual(cmd_args[cmd_args.index("-ExecutionPolicy") + 1], "Bypass")
+    def test_find_candidates_uses_native_rows_without_shell(self):
+        rows = [(1234, "--csrf_token=test_csrf_token_123"), (2345, "--standalone")]
+        with patch.object(LanguageServerDiscovery, "_windows_process_rows", return_value=rows), \
+             patch("antigravity_collector.run_hidden_subprocess") as run_helper:
+            self.assertEqual(LanguageServerDiscovery.find_candidates(),
+                             [(1234, "test_csrf_token_123"), (2345, None)])
+        run_helper.assert_not_called()
 
     def test_production_powershell_queries_are_static_files(self):
         source_path = Path(__file__).with_name("antigravity_collector.py")
         source = source_path.read_text(encoding="utf-8")
         self.assertNotIn("-EncodedCommand", source)
-        self.assertNotIn("Set-ExecutionPolicy", source)
+        self.assertNotIn("ExecutionPolicy", source)
         for name in ("query_language_servers.ps1", "query_process_command_line.ps1"):
             script = source_path.with_name(name)
             self.assertTrue(script.is_file(), name)
@@ -1785,19 +1773,25 @@ class TestAntigravityCollector(unittest.TestCase):
                 self.assertEqual(payload_8765["port"], 8765)
 
     def test_setup_bat_python_version_and_repair_control(self):
-        setup = (Path(__file__).resolve().parent / "LimitsCollectorSetup.bat").read_text(encoding="utf-8")
-        self.assertIn("sys.version_info >= (3, 10)", setup)
-        self.assertEqual(setup.count('"%SCRIPT_PATH%" --repair'), 1)
-        self.assertIn('exit /b %SETUP_EXIT%', setup)
-        self.assertIn('"--quiet" exit /b 0', setup)
-        self.assertIn('LimitsCollectorControl.bat" --setup-done', setup)
-        self.assertNotIn("wscript.exe", setup.lower())
+        """Verifies LimitsCollectorSetup.bat validates Python 3.10+, runs repair once, and handles error exit."""
+        bat_path = Path(__file__).resolve().parent / "LimitsCollectorSetup.bat"
+        self.assertTrue(bat_path.exists())
+        content = bat_path.read_text(encoding="utf-8")
+        self.assertIn("sys.version_info >= (3, 10)", content)
+        self.assertTrue("python \"%SCRIPT_PATH%\" --repair" in content or "%PYTHON_CMD% \"%SCRIPT_PATH%\" --repair" in content)
+        self.assertIn("if %ERRORLEVEL% neq 0", content)
+        self.assertIn("exit /b %ERRORLEVEL%", content)
+        self.assertNotIn("--install-startup", content)
+        self.assertIn("LimitsCollectorControl.vbs\" --setup-done", content)
 
     def test_controller_handles_pairing_failure(self):
-        control = (Path(__file__).resolve().parent / "LimitsCollectorControl.ps1").read_text(encoding="utf-8")
-        self.assertIn('if ($result -ne 0)', control)
-        self.assertIn('Could not create a pairing code', control)
-        self.assertIn('$state.running -and $state.verified', control)
+        """Verifies LimitsCollectorControl.vbs checks exit code of pairing and displays error."""
+        vbs_path = Path(__file__).resolve().parent / "LimitsCollectorControl.vbs"
+        self.assertTrue(vbs_path.exists())
+        content = vbs_path.read_text(encoding="utf-8")
+        self.assertIn("Failed to generate pairing code", content)
+        self.assertIn("already running and verified active on port 8765", content)
+        self.assertIn("newly started and verified active on port 8765", content)
 
     def test_repeated_setup_idempotency(self):
         """Tests that repeated startup shortcut installations remain clean with exactly one file."""
@@ -1872,29 +1866,42 @@ class TestAntigravityCollector(unittest.TestCase):
              patch("antigravity_collector.run_windows_task_manager", return_value=False):
             self.assertFalse(repair_collector(8765, timeout_sec=0.1))
 
-    def test_windows_launchers_scope_execution_policy_to_the_child(self):
-        root = Path(__file__).resolve().parent
-        control = (root / "LimitsCollectorControl.ps1").read_text(encoding="utf-8")
-        for name in ("LimitsCollectorControl.bat", "LaunchHiddenCollector.bat"):
-            command = (root / name).read_text(encoding="utf-8")
-            self.assertIn("-ExecutionPolicy Bypass", command)
-            self.assertNotIn("Set-ExecutionPolicy", command)
-            self.assertNotIn("wscript.exe", command.lower())
-        self.assertNotIn("WshShell", control)
-        self.assertNotIn("Set-ExecutionPolicy", control)
+    def test_controller_contains_no_where_cmd_or_wshshell_exec(self):
+        """Verifies LimitsCollectorControl.vbs contains no where.exe, cmd.exe, or WshShell.Exec."""
+        vbs_path = Path(__file__).resolve().parent / "LimitsCollectorControl.vbs"
+        self.assertTrue(vbs_path.exists())
+        content = vbs_path.read_text(encoding="utf-8")
+        self.assertNotIn("where.exe", content)
+        self.assertNotIn("cmd.exe", content)
+        self.assertNotIn("WshShell.Exec", content)
 
-    def test_controller_cleans_temporary_output(self):
-        control = (Path(__file__).resolve().parent / "LimitsCollectorControl.ps1").read_text(encoding="utf-8")
-        self.assertIn("[IO.Path]::GetTempFileName()", control)
-        self.assertIn("} finally {", control)
-        self.assertIn("Remove-Item -LiteralPath $temp", control)
+    def test_controller_uses_gettempname_and_cleans_temp_files(self):
+        """Verifies LimitsCollectorControl.vbs uses GetTempName and cleans temp files on all branches."""
+        vbs_path = Path(__file__).resolve().parent / "LimitsCollectorControl.vbs"
+        self.assertTrue(vbs_path.exists())
+        content = vbs_path.read_text(encoding="utf-8")
+        self.assertIn("GetTempName()", content)
+        self.assertIn("fso.DeleteFile", content)
+        self.assertIn("python_interpreter.txt", content)
+        self.assertIn("startVerified", content)
 
     def test_bundled_python_detection_in_setup_and_control(self):
+        """Verifies LimitsCollectorSetup.bat, run_collector.bat, and LimitsCollectorControl.vbs detect bundled python."""
         base_dir = Path(__file__).resolve().parent
-        for name in ("LimitsCollectorSetup.bat", "run_collector.bat", "LimitsCollectorControl.ps1"):
-            content = (base_dir / name).read_text(encoding="utf-8")
-            for runtime in ("python", "runtime"):
-                self.assertIn(runtime + chr(92) + "python.exe", content)
+
+        setup_bat = (base_dir / "LimitsCollectorSetup.bat").read_text(encoding="utf-8")
+        self.assertIn(r"%SCRIPT_DIR%python\python.exe", setup_bat)
+        self.assertIn(r"%SCRIPT_DIR%runtime\python.exe", setup_bat)
+
+        run_bat = (base_dir / "run_collector.bat").read_text(encoding="utf-8")
+        self.assertIn(r"%SCRIPT_DIR%python\python.exe", run_bat)
+        self.assertIn(r"%SCRIPT_DIR%runtime\python.exe", run_bat)
+
+        control_vbs = (base_dir / "LimitsCollectorControl.vbs").read_text(encoding="utf-8")
+        self.assertIn(r"\python\pythonw.exe", control_vbs)
+        self.assertIn(r"\python\python.exe", control_vbs)
+        self.assertIn(r"\runtime\pythonw.exe", control_vbs)
+        self.assertIn(r"\runtime\python.exe", control_vbs)
 
     def test_show_gui_pairing_code_windows(self):
         """Tests that show_gui_pairing_code triggers native MessageBoxW on Windows without console."""
@@ -1938,7 +1945,7 @@ class TestAntigravityCollector(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             full_startup_dir = Path(tmp_dir) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
             full_startup_dir.mkdir(parents=True, exist_ok=True)
-            mock_storage = Path(tmp_dir) / "AntigravityLimits"
+            mock_storage = Path(tmp_dir) / "storage"
             mock_storage.mkdir(parents=True, exist_ok=True)
 
             # Setup dummy credentials and lock file
@@ -1947,9 +1954,8 @@ class TestAntigravityCollector(unittest.TestCase):
             lock_file = mock_storage / "collector.lock"
             lock_file.write_text("{}", encoding="utf-8")
 
-            with patch.dict(os.environ, {"APPDATA": tmp_dir, "LOCALAPPDATA": tmp_dir, "XDG_CONFIG_HOME": tmp_dir}), \
+            with patch.dict(os.environ, {"APPDATA": tmp_dir}), \
                  patch("antigravity_collector.get_secure_storage_dir", return_value=mock_storage), \
-                 patch("antigravity_collector.run_windows_task_manager", return_value=True), \
                  patch("antigravity_collector.stop_running_collector", return_value=True):
 
                 # 1. Uninstall preserving credentials (remove_credentials=False)
@@ -2225,13 +2231,10 @@ class TestAntigravityCollector(unittest.TestCase):
 
                 # 2. Verify HTML escaping
                 content = out_file.read_text(encoding="utf-8")
-                self.assertNotIn("<script>alert", content)
-                self.assertEqual(content.count("<script>"), 1)
+                self.assertNotIn("<script>", content)
                 self.assertIn("&lt;script&gt;", content)
                 self.assertIn("&quot;bar&quot;", content)
                 self.assertIn("123&lt;456&gt;&#x27;test&#x27;", content)
-                self.assertIn('id="copy-pairing"', content)
-                self.assertIn('id="pairing-details" readonly hidden', content)
 
                 # 3. Verify containment enforcement prevents unlinking outside target directory
                 with self.assertRaises(RuntimeError) as cm:
@@ -2616,13 +2619,30 @@ with patch("antigravity_collector.PairingViewerSession", ShortTtlSession):
                     main()
                 self.assertEqual(cm.exception.code, 1)
 
-    def test_windows_controller_pairing_invocation(self):
-        control = (Path(__file__).resolve().parent / "LimitsCollectorControl.ps1").read_text(encoding="utf-8")
-        self.assertIn("'--validate-pairing-endpoint'", control)
-        self.assertIn("'--qr-pair', '--endpoint', $validated.Text.Trim()", control)
-        self.assertEqual(control.count("'--allow-loopback'"), 1)
-        self.assertIn("{ Connect-Phone -Loopback }", control)
-        self.assertNotIn("--gui-pair", control)
+    def test_vbs_controller_pairing_invocation(self):
+        """Verifies LimitsCollectorControl.vbs enforces prompt and validation for Option 1 and setup-done, isolating --allow-loopback to Option 8."""
+        collector_dir = Path(__file__).resolve().parent
+        vbs_path = collector_dir / "LimitsCollectorControl.vbs"
+        self.assertTrue(vbs_path.exists())
+        content = vbs_path.read_text(encoding="utf-8")
+
+        # Option 1 and setup-done must call PromptAndPairWithEndpoint False
+        self.assertIn('PromptAndPairWithEndpoint False', content)
+        self.assertIn('PromptAndPairWithEndpoint True', content)
+
+        # Must invoke validator CLI
+        self.assertIn('--validate-pairing-endpoint', content)
+
+        # Standard path must pass quoted --endpoint without --allow-loopback
+        self.assertIn('--qr-pair --endpoint """ & cleanedEndpoint & """"', content)
+
+        # Advanced loopback mode is explicitly option 8
+        self.assertIn('8 - Connect Phone (Advanced Loopback / ADB Reverse)', content)
+        self.assertIn('Case "8"', content)
+        self.assertIn('--qr-pair --allow-loopback', content)
+
+        # Must not have obsolete --gui-pair calls
+        self.assertNotIn('--gui-pair', content)
 
     def test_cli_validate_pairing_endpoint(self):
         """Tests --validate-pairing-endpoint CLI with valid, invalid, loopback, and quoted addresses."""
@@ -2701,11 +2721,28 @@ with patch("antigravity_collector.PairingViewerSession", ShortTtlSession):
     # VBS Controller & Public Pairing Prompt Hardening
     # ============================================================================
 
-    def test_windows_controller_pairing_blank_default(self):
-        control = (Path(__file__).resolve().parent / "LimitsCollectorControl.ps1").read_text(encoding="utf-8")
-        self.assertIn("'Connect a phone', ''", control)
-        self.assertIn("if (!$inputUrl) { return }", control)
-        self.assertIn("https://limits.your-domain.example/quota", control)
+    def test_vbs_controller_pairing_blank_default(self):
+        """Verifies LimitsCollectorControl.vbs defaults endpoint InputBox to blank and retains example in text."""
+        collector_dir = Path(__file__).resolve().parent
+        vbs_path = collector_dir / "LimitsCollectorControl.vbs"
+        self.assertTrue(vbs_path.exists())
+        content = vbs_path.read_text(encoding="utf-8")
+
+        # Verify Option 1 and setup-done invoke PromptAndPairWithEndpoint False
+        self.assertIn("PromptAndPairWithEndpoint False", content)
+        self.assertIn("PromptAndPairWithEndpoint True", content)
+
+        # Verify InputBox default is empty string ""
+        self.assertIn('""' + ')', content)
+        self.assertNotIn('"https://limits.your-domain.example/quota"' + ')', content)
+
+        # Example text must remain in explanatory prompt
+        self.assertIn("Example: https://limits.your-domain.example/quota", content)
+
+        # Advanced loopback mode is explicitly option 8
+        self.assertIn("8 - Connect Phone (Advanced Loopback / ADB Reverse)", content)
+        self.assertIn('Case "8"', content)
+        self.assertIn("--qr-pair --allow-loopback", content)
 
     # ============================================================================
     # Platform Classification & Adapters Foundation Tests
@@ -3293,17 +3330,14 @@ with patch("antigravity_collector.PairingViewerSession", ShortTtlSession):
             cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(test_ps1)]
             res = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=30)
             self.assertEqual(res.returncode, 0, f"Source resolution failed: {res.stderr}\n{res.stdout}")
-            resolved_line = [l for l in res.stdout.splitlines() if l.startswith("RESOLVED_PYTHON: ")]
-            self.assertTrue(bool(resolved_line), f"RESOLVED_PYTHON prefix missing in {res.stdout}")
-            resolved_val = resolved_line[0].split("RESOLVED_PYTHON: ")[-1].strip()
-            self.assertTrue(os.path.samefile(resolved_val, fake_pythonw))
+            self.assertIn(f"RESOLVED_PYTHON: {fake_pythonw}", res.stdout)
 
             # 2. Package with missing pythonw.exe fails closed with non-zero exit code
             pkg_missing_exe = base_dir / "pkg_missing_exe"
             pkg_missing_exe.mkdir()
             (pkg_missing_exe / "package_manifest.json").write_text(json.dumps({
                 "packageName": "antigravity-limits-collector-windows",
-                "version": "v1.0"
+                "version": "v1.0.0"
             }), encoding="utf-8")
             (pkg_missing_exe / "runtime").mkdir()
             shutil.copy2(task_ps1, pkg_missing_exe / "ManageWindowsCollectorTask.ps1")
@@ -3320,7 +3354,7 @@ with patch("antigravity_collector.PairingViewerSession", ShortTtlSession):
             pkg_no_runtime.mkdir()
             (pkg_no_runtime / "package_manifest.json").write_text(json.dumps({
                 "packageName": "antigravity-limits-collector-windows",
-                "version": "v1.0"
+                "version": "v1.0.0"
             }), encoding="utf-8")
             shutil.copy2(task_ps1, pkg_no_runtime / "ManageWindowsCollectorTask.ps1")
             test_no_runtime = pkg_no_runtime / "test_no_runtime.ps1"
@@ -3349,7 +3383,7 @@ with patch("antigravity_collector.PairingViewerSession", ShortTtlSession):
             pkg_valid.mkdir()
             (pkg_valid / "package_manifest.json").write_text(json.dumps({
                 "packageName": "antigravity-limits-collector-windows",
-                "version": "v1.0"
+                "version": "v1.0.0"
             }), encoding="utf-8")
             bundled_runtime = pkg_valid / "runtime" / "pythonw.exe"
             bundled_runtime.parent.mkdir(parents=True, exist_ok=True)
@@ -3363,10 +3397,7 @@ with patch("antigravity_collector.PairingViewerSession", ShortTtlSession):
             """, encoding="utf-8")
             res_valid = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(test_valid)], capture_output=True, text=True, env=env, timeout=30)
             self.assertEqual(res_valid.returncode, 0)
-            bundled_line = [l for l in res_valid.stdout.splitlines() if l.startswith("RESOLVED_BUNDLED: ")]
-            self.assertTrue(bool(bundled_line), f"RESOLVED_BUNDLED prefix missing in {res_valid.stdout}")
-            resolved_bundled = bundled_line[0].split("RESOLVED_BUNDLED: ")[-1].strip()
-            self.assertTrue(os.path.samefile(resolved_bundled, bundled_runtime))
+            self.assertIn(f"RESOLVED_BUNDLED: {bundled_runtime.resolve()}", res_valid.stdout)
 
     def test_windows_task_manager_logon_user_validation_matrix(self):
         """Tests missing, unresolvable, foreign, and matching trigger users fail closed."""

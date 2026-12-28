@@ -8,6 +8,7 @@ Validates:
 5. Default and explicit output-directory behavior remain supported.
 """
 
+import ast
 import hashlib
 import os
 import shutil
@@ -38,6 +39,7 @@ class TestPackageDistributable(unittest.TestCase):
             z.writestr("python.exe", b"fake python binary")
             z.writestr("pythonw.exe", b"fake pythonw binary")
             z.writestr("python312.dll", b"fake python dll")
+            z.writestr("python312._pth", b"python312.zip\r\n.\r\n\r\n#import site\r\n")
 
         self.synthetic_hash = hashlib.sha256(self.synthetic_embed_zip.read_bytes()).hexdigest().lower()
 
@@ -63,11 +65,6 @@ class TestPackageDistributable(unittest.TestCase):
 
         # Confirm output directory remains completely empty
         self.assertEqual(list(self.output_dir.iterdir()), [])
-
-    def test_valid_two_part_version_tag_accepted(self):
-        """Release tags in vMAJOR.MINOR form (e.g. v1.0) must be accepted."""
-        package_distributable.validate_version_tag("v1.0")
-        package_distributable.validate_version_tag("v1.0.0")
 
     def test_existing_collector_stage_with_sentinel_survives(self):
         """Existing collector_stage in output_dir containing a sentinel file must not be deleted or modified."""
@@ -139,13 +136,56 @@ class TestPackageDistributable(unittest.TestCase):
             self.assertIn("collector/antigravity_collector.py", namelist)
             self.assertIn("collector/README.md", namelist)
             self.assertIn("collector/docs/USER_MANUAL.md", namelist)
-            self.assertIn("collector/query_language_servers.ps1", namelist)
+            self.assertNotIn("collector/query_language_servers.ps1", namelist)
             self.assertIn("collector/query_process_command_line.ps1", namelist)
             self.assertIn("collector/runtime/python.exe", namelist)
 
         # Verify only the resulting zip exists in output_dir (no leftover temp directories)
         contents = list(self.output_dir.iterdir())
         self.assertEqual(contents, [out_zip])
+
+    def test_language_server_script_is_unused_because_discovery_is_native(self):
+        """Fails if the collector needs the script again while the package leaves it out."""
+        source = (COLLECTOR_DIR / "antigravity_collector.py").read_text(encoding="utf-8")
+        self.assertNotIn("query_language_servers", source)
+        finder = next(node for node in ast.walk(ast.parse(source))
+                      if isinstance(node, ast.FunctionDef) and node.name == "find_candidates")
+        called = {getattr(node.func, "attr", getattr(node.func, "id", None))
+                  for node in ast.walk(finder) if isinstance(node, ast.Call)}
+        self.assertIn("_windows_process_rows", called)
+        self.assertNotIn("run_hidden_subprocess", called)
+
+    def test_every_local_module_the_collector_imports_is_packaged(self):
+        """A sibling module imported by the collector but left out of the ZIP breaks the installed package."""
+        tree = ast.parse((COLLECTOR_DIR / "antigravity_collector.py").read_text(encoding="utf-8"))
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module)
+        local = {name.removeprefix("collector.").split(".")[0] for name in imported}
+        local = {name for name in local if (COLLECTOR_DIR / f"{name}.py").is_file()}
+
+        with patch.object(package_distributable, "EMBED_ZIP", self.synthetic_embed_zip), \
+             patch.object(package_distributable, "EXPECTED_EMBED_SHA256", self.synthetic_hash):
+            out_zip = package_distributable.build_package(version_tag="v1.0.0", output_dir=self.output_dir)
+
+        with zipfile.ZipFile(out_zip) as archive:
+            packaged = set(archive.namelist())
+        self.assertIn("agy_statusline_history", local)
+        self.assertEqual(sorted(n for n in local if f"collector/{n}.py" not in packaged), [])
+
+    def test_packaged_runtime_searches_the_collector_folder_and_stays_isolated(self):
+        """The embeddable runtime only searches what its ._pth lists, so the collector folder must be there."""
+        with patch.object(package_distributable, "EMBED_ZIP", self.synthetic_embed_zip), \
+             patch.object(package_distributable, "EXPECTED_EMBED_SHA256", self.synthetic_hash):
+            out_zip = package_distributable.build_package(version_tag="v1.0.0", output_dir=self.output_dir)
+
+        with zipfile.ZipFile(out_zip) as archive:
+            path_file = archive.read("collector/runtime/python312._pth")
+        # Exactly one added entry: site stays disabled and nothing else becomes importable.
+        self.assertEqual(path_file, b"python312.zip\r\n.\r\n\r\n#import site\r\n..\r\n")
 
     def test_identical_inputs_produce_byte_identical_archives(self):
         """Filesystem timestamps and output location must not change package bytes."""
@@ -262,6 +302,14 @@ class TestPackageDistributable(unittest.TestCase):
         self.assertEqual(dest_zip.read_bytes(), original_bytes)
         leftovers = [p.name for p in self.output_dir.iterdir() if p.name.startswith(".collector-build-")]
         self.assertEqual(leftovers, [], "Temporary build directory was not cleaned up on os.replace failure!")
+
+    def test_two_part_version_tag_accepted(self):
+        """Release tags in vMAJOR.MINOR form (e.g. v1.0) must be accepted."""
+        with patch.object(package_distributable, "EMBED_ZIP", self.synthetic_embed_zip), \
+             patch.object(package_distributable, "EXPECTED_EMBED_SHA256", self.synthetic_hash):
+            zip_path = package_distributable.build_package(version_tag="v1.0", output_dir=self.output_dir)
+        self.assertTrue(zip_path.exists())
+        self.assertEqual(zip_path.name, "antigravity-limits-collector-windows-v1.0.zip")
 
 
 if __name__ == "__main__":

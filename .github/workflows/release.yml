@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python collector/package_distributable.py --version-tag v1.0
+          python collector/package_distributable.py --version-tag v1.0.0
           python collector/test_package_isolation.py
 
   build-and-package-artifacts:
@@ -154,7 +154,7 @@ jobs:
               exit 1
             fi
 
-            "$ZIPALIGN" -v -P 16 4 "$UNSIGNED_APK" /tmp/aligned.apk
+            "$ZIPALIGN" -v -p 4 "$UNSIGNED_APK" /tmp/aligned.apk
             "$APKSIGNER" sign --ks /tmp/release.keystore --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out /tmp/app-release-signed.apk /tmp/aligned.apk
             
             echo "Cryptographically verifying signed APK with apksigner..."
@@ -200,22 +200,21 @@ jobs:
             --version-tag "$SAFE_VERSION" \
             --output-dir release_artifacts
 
-          # Exact strict allowlist comparison on sorted entry list (49 approved files)
-          echo "Verifying ZIP contents against strict 49-entry allowlist..."
+          # Exact strict allowlist comparison on sorted entry list (48 approved files)
+          echo "Verifying ZIP contents against strict 48-entry allowlist..."
           ZIP_ENTRIES=$(unzip -Z1 "release_artifacts/${ZIP_NAME}" | grep -v '/$' | sort)
           EXPECTED_ENTRIES=$(printf "%s\n" \
             "collector/LICENSE" \
-            "collector/LaunchHiddenCollector.bat" \
-            "collector/LimitsCollectorControl.bat" \
-            "collector/LimitsCollectorControl.ps1" \
+            "collector/LaunchHiddenCollector.vbs" \
+            "collector/LimitsCollectorControl.vbs" \
             "collector/LimitsCollectorSetup.bat" \
             "collector/ManageWindowsCollectorTask.ps1" \
             "collector/README.md" \
-            "collector/package_manifest.json" \
-            "collector/query_language_servers.ps1" \
-            "collector/query_process_command_line.ps1" \
+            "collector/agy_statusline_history.py" \
             "collector/antigravity_collector.py" \
             "collector/docs/USER_MANUAL.md" \
+            "collector/package_manifest.json" \
+            "collector/query_process_command_line.ps1" \
             "collector/run_collector.bat" \
             "collector/runtime/LICENSE.txt" \
             "collector/runtime/_asyncio.pyd" \
@@ -262,7 +261,7 @@ jobs:
             echo "$ZIP_ENTRIES"
             exit 1
           fi
-          echo "Collector ZIP entries strictly match approved 49-entry allowlist."
+          echo "Collector ZIP entries strictly match approved 48-entry allowlist."
 
       - name: Assert Artifact Allowlist and Generate Checksums
         shell: bash
@@ -394,21 +393,20 @@ jobs:
           echo "Re-verifying SHA256 checksums..."
           sha256sum -c SHA256SUMS.txt
 
-          # 3. Re-verify Collector ZIP strict 49-entry allowlist
+          # 3. Re-verify Collector ZIP strict 48-entry allowlist
           ZIP_ENTRIES=$(unzip -Z1 "$ZIP_FILE" | grep -v '/$' | sort)
           EXPECTED_ZIP_ENTRIES=$(printf "%s\n" \
             "collector/LICENSE" \
-            "collector/LaunchHiddenCollector.bat" \
-            "collector/LimitsCollectorControl.bat" \
-            "collector/LimitsCollectorControl.ps1" \
+            "collector/LaunchHiddenCollector.vbs" \
+            "collector/LimitsCollectorControl.vbs" \
             "collector/LimitsCollectorSetup.bat" \
             "collector/ManageWindowsCollectorTask.ps1" \
             "collector/README.md" \
-            "collector/package_manifest.json" \
-            "collector/query_language_servers.ps1" \
-            "collector/query_process_command_line.ps1" \
+            "collector/agy_statusline_history.py" \
             "collector/antigravity_collector.py" \
             "collector/docs/USER_MANUAL.md" \
+            "collector/package_manifest.json" \
+            "collector/query_process_command_line.ps1" \
             "collector/run_collector.bat" \
             "collector/runtime/LICENSE.txt" \
             "collector/runtime/_asyncio.pyd" \
@@ -472,15 +470,10 @@ jobs:
           cd ..
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@c062e08bd532815e2082a85e87e3ef29c3e6d191 # v2.0.8
+        uses: softprops/action-gh-release@c062e49d63c52a926315570222f28189ec64d8ad # v2.0.8
         with:
           files: |
             release_download/*
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-rc') }}
+          prerelease: false
           generate_release_notes: true
-          body: |
-            ### Release Assets & Verification
-            - `antigravity-limits-app-release-signed.apk`: Signed Android APK (`versionName 1.0`, `versionCode 11`). Enable **Install unknown apps** for your file manager/browser and keep **Google Play Protect enabled** (if Play Protect blocks the APK as unsafe, stop and seek support).
-            - `antigravity-limits-collector-windows-${{ github.ref_name }}.zip`: Bundled Windows collector. Extract and run `collector\LimitsCollectorSetup.bat`.
-            - `SHA256SUMS.txt`: SHA-256 checksum manifest — verify before installing.

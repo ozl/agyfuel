@@ -2,7 +2,7 @@
 # Antigravity Limits — Distributable Collector Packager
 # ==============================================================================
 # Packages the collector along with the embeddable Python 3.12 runtime into
-# build/artifacts_staging/antigravity-limits-collector-windows-v1.0.zip
+# build/artifacts_staging/antigravity-limits-collector-windows-v1.0.0.zip
 # ==============================================================================
 
 import os
@@ -42,7 +42,7 @@ def validate_version_tag(version_tag: str) -> None:
             f"Invalid version tag: {version_tag!r}. Must match 'vMAJOR.MINOR' or 'vMAJOR.MINOR.PATCH' (e.g. 'v1.0')."
         )
 
-def build_package(version_tag: str = "v1.0", output_dir: Path | str | None = None) -> Path:
+def build_package(version_tag: str = "v1.0.0", output_dir: Path | str | None = None) -> Path:
     validate_version_tag(version_tag)
 
     target_output_dir = Path(output_dir).resolve() if output_dir else STAGING_BASE
@@ -83,17 +83,24 @@ def build_package(version_tag: str = "v1.0", output_dir: Path | str | None = Non
         with zipfile.ZipFile(EMBED_ZIP, "r") as z:
             z.extractall(runtime_dir)
 
+        # The runtime searches only what python312._pth lists. ".." is the collector folder, which
+        # holds the collector's own modules. The file keeps the runtime isolated otherwise.
+        path_file = runtime_dir / "python312._pth"
+        content = path_file.read_bytes()
+        if not content.endswith(b"\n"):
+            content += b"\r\n"
+        path_file.write_bytes(content + b"..\r\n")
+
         # 2. Copy collector scripts and launcher files
         core_files = [
             "antigravity_collector.py",
-            "LimitsCollectorControl.bat",
-            "LimitsCollectorControl.ps1",
+            "agy_statusline_history.py",
+            "LimitsCollectorControl.vbs",
             "LimitsCollectorSetup.bat",
             "run_collector.bat",
-            "LaunchHiddenCollector.bat",
+            "LaunchHiddenCollector.vbs",
             "start_and_verify_collector.ps1",
             "ManageWindowsCollectorTask.ps1"
-            ,"query_language_servers.ps1"
             ,"query_process_command_line.ps1"
         ]
 
@@ -142,14 +149,13 @@ def build_package(version_tag: str = "v1.0", output_dir: Path | str | None = Non
 
             first_party_entries = {
                 "collector/antigravity_collector.py",
-                "collector/LimitsCollectorControl.bat",
-                "collector/LimitsCollectorControl.ps1",
+                "collector/agy_statusline_history.py",
+                "collector/LimitsCollectorControl.vbs",
                 "collector/LimitsCollectorSetup.bat",
                 "collector/run_collector.bat",
-                "collector/LaunchHiddenCollector.bat",
+                "collector/LaunchHiddenCollector.vbs",
                 "collector/start_and_verify_collector.ps1",
                 "collector/ManageWindowsCollectorTask.ps1",
-                "collector/query_language_servers.ps1",
                 "collector/query_process_command_line.ps1",
                 "collector/package_manifest.json",
                 "collector/LICENSE",
@@ -187,7 +193,7 @@ def build_package(version_tag: str = "v1.0", output_dir: Path | str | None = Non
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Package the Antigravity Limits Collector distribution.")
-    parser.add_argument("--version-tag", default="v1.0", help="Version tag for the package (default: v1.0)")
+    parser.add_argument("--version-tag", default="v1.0.0", help="Version tag for the package (default: v1.0.0)")
     parser.add_argument("--output-dir", default=None, help="Custom output directory for the packaged zip")
     args = parser.parse_args()
     build_package(version_tag=args.version_tag, output_dir=args.output_dir)

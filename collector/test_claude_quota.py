@@ -110,5 +110,36 @@ class TestClaudeManualSnapshot(unittest.TestCase):
             self.assertIsNone(snap["weekly"]["reset_at_epoch_ms"])
 
 
+class TestClaudeUninstallModes(unittest.TestCase):
+    def test_uninstall_preserves_and_clean_uninstall_removes_claude_snapshot_and_credentials(self):
+        import sys
+        col_dir = str(SOURCE.parent)
+        if col_dir not in sys.path:
+            sys.path.insert(0, col_dir)
+        import antigravity_collector as c
+
+        with tempfile.TemporaryDirectory() as td:
+            storage = Path(td)
+            cred_file = storage / "bridge.sec"
+            snap_file = storage / "claude_snapshot.json"
+            cred_file.write_bytes(b"SYNTHETIC_CREDENTIAL_FIXTURE")
+            snap_file.write_text(json.dumps({"captured_at_epoch_ms": NOW, "weekly_remaining": 70}), encoding="utf-8")
+
+            with mock.patch.object(c, "get_secure_storage_dir", return_value=storage), \
+                 mock.patch.object(c, "stop_running_collector"), \
+                 mock.patch.object(c, "run_windows_task_manager", return_value=True), \
+                 mock.patch.object(c, "uninstall_startup_shortcut", return_value=True), \
+                 mock.patch.object(c.global_pairing_manager, "clear_pairing_state"):
+                # 1. Ordinary --uninstall preserves both synthetic credential fixture and claude_snapshot.json
+                self.assertTrue(c.uninstall_collector(remove_credentials=False))
+                self.assertTrue(cred_file.exists(), "ordinary uninstall must preserve bridge.sec")
+                self.assertTrue(snap_file.exists(), "ordinary uninstall must preserve claude_snapshot.json")
+
+                # 2. --uninstall-clean purges both synthetic credential fixture and claude_snapshot.json
+                self.assertTrue(c.uninstall_collector(remove_credentials=True))
+                self.assertFalse(cred_file.exists(), "clean uninstall must remove bridge.sec")
+                self.assertFalse(snap_file.exists(), "clean uninstall must remove claude_snapshot.json")
+
+
 if __name__ == "__main__":
     unittest.main()
