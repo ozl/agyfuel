@@ -223,6 +223,50 @@ object BridgeQuotaParser {
         )
     }
 
+    private fun parseClaudeCodeWindow(obj: JsonObject?): com.example.antigravitylimits.data.model.ClaudeCodeWindow {
+        if (obj == null) return com.example.antigravitylimits.data.model.ClaudeCodeWindow()
+        val available = obj["available"]?.jsonPrimitive?.booleanOrNull ?: false
+        val remPct = obj["remaining_percentage"]?.jsonPrimitive?.intOrNull
+        if (remPct != null && remPct !in 0..100) {
+            throw IllegalArgumentException("Claude Code remaining_percentage out of range (0..100): $remPct")
+        }
+        val resetMs = obj["reset_at_epoch_ms"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 }
+        val status = obj["source_status"]?.jsonPrimitive?.contentOrNull
+            ?.uppercase()
+            ?.let { runCatching { SourceStatus.valueOf(it) }.getOrNull() }
+            ?: if (available && remPct != null) SourceStatus.LIVE else SourceStatus.UNAVAILABLE
+        val resolvedAvailable = available && remPct != null
+        return com.example.antigravitylimits.data.model.ClaudeCodeWindow(
+            isAvailable = resolvedAvailable,
+            remainingPercent = if (resolvedAvailable) remPct else null,
+            resetTimestampEpochMs = resetMs,
+            sourceStatus = if (resolvedAvailable) status else SourceStatus.UNAVAILABLE
+        )
+    }
+
+    fun parseClaudeCodeLimits(jsonString: String): com.example.antigravitylimits.data.model.ClaudeCodeLimitsState {
+        val root = Json.parseToJsonElement(jsonString).jsonObject
+        val observedAt = root["observed_at_epoch_ms"]?.jsonPrimitive?.longOrNull ?: 0L
+        val plan = root["plan"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val source = root["source"]?.jsonPrimitive?.contentOrNull ?: ""
+        val fiveHour = parseClaudeCodeWindow(root["five_hour"]?.let { try { it.jsonObject } catch (_: Exception) { null } })
+        val weekly = parseClaudeCodeWindow(root["weekly"]?.let { try { it.jsonObject } catch (_: Exception) { null } })
+        val rawStatus = root["source_status"]?.jsonPrimitive?.contentOrNull
+            ?.uppercase()
+            ?.let { runCatching { SourceStatus.valueOf(it) }.getOrNull() }
+            ?: SourceStatus.UNAVAILABLE
+        val effectiveStatus = if (fiveHour.isAvailable || weekly.isAvailable) rawStatus else SourceStatus.UNAVAILABLE
+        return com.example.antigravitylimits.data.model.ClaudeCodeLimitsState(
+            plan = plan,
+            fiveHour = fiveHour,
+            weekly = weekly,
+            observedAtEpochMs = observedAt,
+            lastUpdatedEpochMs = System.currentTimeMillis(),
+            sourceStatus = effectiveStatus,
+            source = source
+        )
+    }
+
     private fun parsePlanLimits(obj: JsonObject?): com.example.antigravitylimits.data.model.CodexPlanLimits {
         if (obj == null) return com.example.antigravitylimits.data.model.CodexPlanLimits()
 

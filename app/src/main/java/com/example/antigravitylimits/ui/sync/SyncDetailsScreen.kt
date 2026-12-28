@@ -284,6 +284,7 @@ fun SyncDetailsScreen(
                         syncResultFeedback = null
                         val r1 = repository.refreshLimits()
                         val r2 = repository.refreshCodexLimits()
+                        runCatching { repository.refreshClaudeCodeLimits() }
                         isSyncing = false
                         if (r1.isSuccess) {
                             syncResultFeedback = "✓ Sync successful! Telemetry is fresh."

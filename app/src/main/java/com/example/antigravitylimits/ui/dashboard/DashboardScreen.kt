@@ -131,6 +131,7 @@ fun DashboardScreen(
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try { repository.refreshLimits() } catch (_: Exception) {}
             try { repository.refreshCodexLimits() } catch (_: Exception) {}
+            try { repository.refreshClaudeCodeLimits() } catch (_: Exception) {}
             try {
                 repository.fetchAgentStatus().onSuccess {
                     agentStatus = it
@@ -212,6 +213,7 @@ fun DashboardScreen(
                                 isRefreshing = true
                                 repository.refreshLimits()
                                 repository.refreshCodexLimits()
+                                runCatching { repository.refreshClaudeCodeLimits() }
                                 repository.fetchAgentStatus().onSuccess {
                                     agentStatus = it
                                     AgentStatusNotifier.dispatch(appContext, preferences, it)
@@ -388,6 +390,11 @@ fun DashboardScreen(
                         }
                     }
                 )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Standalone Claude Code Plan Quota Section
+                ClaudeCodeSection(claudeState = displayState.claudeCodeState)
 
                 Spacer(modifier = Modifier.height(22.dp))
 
@@ -691,6 +698,81 @@ fun QuotaItemRow(
                         trackColor = agyTrackColor()
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun ClaudeCodeSection(claudeState: com.example.antigravitylimits.data.model.ClaudeCodeLimitsState) {
+    val planLabel = claudeState.plan?.trim()?.ifBlank { null }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Claude Code",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                    if (planLabel != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        PlanBadge(text = planLabel)
+                    }
+                }
+                Text(
+                    text = claudeState.sourceStatus.name,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = if (claudeState.hasAnyWindow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (claudeState.hasAnyWindow) {
+                QuotaItemRow(
+                    title = "5-Hour Window",
+                    remaining = claudeState.fiveHour.remainingPercent,
+                    isAvailable = claudeState.fiveHour.isAvailable,
+                    subtitle = claudeState.fiveHour.resetTimestampEpochMs?.let {
+                        "Resets in ${QuotaUtils.formatCountdown(it)}"
+                    } ?: "",
+                    resetTime = QuotaUtils.formatCountdown(claudeState.fiveHour.resetTimestampEpochMs)
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                QuotaItemRow(
+                    title = "Weekly Limit",
+                    remaining = claudeState.weekly.remainingPercent,
+                    isAvailable = claudeState.weekly.isAvailable,
+                    subtitle = claudeState.weekly.resetTimestampEpochMs?.let {
+                        "Resets ${QuotaUtils.formatResetDate(it)}"
+                    } ?: "",
+                    resetTime = QuotaUtils.formatResetDate(claudeState.weekly.resetTimestampEpochMs)
+                )
+            } else {
+                Text(
+                    text = "Unavailable. Sign in to Claude Code CLI on your workstation or set a manual snapshot.",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
             }
         }
     }

@@ -465,6 +465,82 @@ class QuotaRepository(
         }
     }
 
+    suspend fun refreshClaudeCodeLimits(): Result<com.example.antigravitylimits.data.model.ClaudeCodeLimitsState> =
+        withContext(Dispatchers.IO) {
+            val bridgeUrl = preferences.bridgeUrlFlow.first()
+            val authToken = preferences.bridgeAuthTokenFlow.first()
+            val staleMinutes = preferences.staleThresholdMinutesFlow.first()
+            val staleThresholdMs = staleMinutes * 60 * 1000L
+
+            try {
+                if (bridgeUrl.isBlank()) error("Bridge URL is not configured")
+                if (authToken.isBlank()) error("Bridge authentication token is not configured")
+
+                val claudeUrl = bridgeUrl.trim().removeSuffix("/").removeSuffix("/quota") + "/claude"
+                val fetched = fetchClaudeCodeFromBridge(claudeUrl, authToken)
+
+                val age = if (fetched.observedAtEpochMs > 0L) System.currentTimeMillis() - fetched.observedAtEpochMs else 0L
+                val resolvedStatus = if (fetched.hasAnyWindow && age > staleThresholdMs) {
+                    SourceStatus.STALE
+                } else {
+                    fetched.sourceStatus
+                }
+                val finalState = fetched.copy(sourceStatus = resolvedStatus)
+
+                val currentLimits = limitsState.first()
+                preferences.saveState(currentLimits.copy(claudeCodeState = finalState))
+                updateWidgets()
+
+                Result.success(finalState)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) {
+                    throw e
+                }
+                Result.failure(e)
+            }
+        }
+
+    private fun fetchClaudeCodeFromBridge(
+        claudeUrl: String,
+        authToken: String
+    ): com.example.antigravitylimits.data.model.ClaudeCodeLimitsState {
+        val cleanUrl = claudeUrl.trim()
+        val uri = try {
+            URI.create(cleanUrl)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Invalid Claude Bridge URL format: ${e.message}")
+        }
+
+        val scheme = uri.scheme?.lowercase() ?: ""
+        val host = uri.host?.lowercase() ?: ""
+
+        if (scheme == "http") {
+            val isLoopback = host == "127.0.0.1" || host == "localhost"
+            if (!isLoopback) {
+                throw SecurityException("Insecure HTTP connections to remote hosts ($host) are prohibited. Use Cloudflare HTTPS or local ADB loopback (127.0.0.1).")
+            }
+        } else if (scheme != "https") {
+            throw IllegalArgumentException("Unsupported URL scheme '$scheme'. Must be https:// (or local http://127.0.0.1)")
+        }
+
+        val reqBuilder = Request.Builder()
+            .url(cleanUrl)
+            .get()
+
+        if (authToken.isNotBlank()) {
+            reqBuilder.addHeader("Authorization", "Bearer $authToken")
+            reqBuilder.addHeader("X-Bridge-Token", authToken)
+        }
+
+        httpClient.newCall(reqBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Bridge returned HTTP ${response.code}")
+            }
+            val body = response.body?.string() ?: throw IllegalStateException("Empty claude bridge response")
+            return BridgeQuotaParser.parseClaudeCodeLimits(body)
+        }
+    }
+
     override suspend fun pairWithBridge(bridgeUrl: String, pairingCode: String): Result<String> = withContext(Dispatchers.IO) {
         val trimmed = bridgeUrl.trim()
         val uri = try { URI.create(trimmed) } catch (e: Exception) {

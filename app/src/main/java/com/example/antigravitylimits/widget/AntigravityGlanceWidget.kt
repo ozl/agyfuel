@@ -1206,6 +1206,9 @@ fun LargeWidgetLayout(
                     else -> openAi.spendFormatted to "No budget · Active"
                 }
 
+                val claudeCode = state.claudeCodeState
+                val showClaudeCodeCard = claudeCode.hasAnyWindow
+
                 Row(
                     modifier = GlanceModifier
                         .defaultWeight()
@@ -1213,74 +1216,118 @@ fun LargeWidgetLayout(
                         .background(GlanceTheme.colors.surfaceVariant)
                         .cornerRadius(14.dp)
                         .clickable(actionRunCallback<ToggleGraphActionCallback>())
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = GlanceModifier.defaultWeight(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "OpenAI API usage",
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            maxLines = 1
+                    if (showClaudeCodeCard) {
+                        Column(
+                            modifier = GlanceModifier.defaultWeight(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = claudeCode.widgetTitle(),
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurfaceVariant,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                            claudeCode.widgetRows().forEach { rowLine ->
+                                Text(
+                                    text = rowLine,
+                                    style = TextStyle(
+                                        color = GlanceTheme.colors.onSurface,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        val ccPercent = claudeCode.primaryChartPercent()
+                        val ccColor = if (isDark) 0xFFD97757.toInt() else 0xFFC25934.toInt()
+                        val ccTrack = if (isDark) 0x33D97757.toInt() else 0x26C25934.toInt()
+                        val ringBmp = RingBitmapGenerator.generateDonutRingBitmap(
+                            percent = ccPercent,
+                            sizePx = 110,
+                            strokeWidthPx = 14f,
+                            progressColor = ccColor,
+                            trackColor = ccTrack,
+                            percentText = ""
                         )
-                        Spacer(modifier = GlanceModifier.height(2.dp))
-                        Text(
-                            text = openAiMainLine,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurface,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            maxLines = 1
+                        Image(
+                            provider = ImageProvider(ringBmp),
+                            contentDescription = "Claude Code ring",
+                            modifier = GlanceModifier.size(34.dp)
                         )
-                        Spacer(modifier = GlanceModifier.height(2.dp))
-                        Text(
-                            text = openAiSubLine,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 8.5.sp
-                            ),
-                            maxLines = 1
-                        )
-                    }
+                    } else {
+                        Column(
+                            modifier = GlanceModifier.defaultWeight(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "OpenAI API usage",
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurfaceVariant,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                            Spacer(modifier = GlanceModifier.height(2.dp))
+                            Text(
+                                text = openAiMainLine,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurface,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                            Spacer(modifier = GlanceModifier.height(2.dp))
+                            Text(
+                                text = openAiSubLine,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurfaceVariant,
+                                    fontSize = 8.5.sp
+                                ),
+                                maxLines = 1
+                            )
+                        }
 
-                    if (hasValidBudget && openAiPctUsed != null) {
-                        Spacer(modifier = GlanceModifier.width(6.dp))
-                        if (geminiGraphMode == GraphMode.RING) {
-                            val ringBmp = RingBitmapGenerator.generateDonutRingBitmap(
-                                percent = openAiPctUsed,
-                                sizePx = 140,
-                                strokeWidthPx = 16f,
-                                progressColor = pCodexColor,
-                                trackColor = tCodexColor,
-                                percentText = ""
-                            )
-                            Image(
-                                provider = ImageProvider(ringBmp),
-                                contentDescription = "OpenAI budget ring",
-                                modifier = GlanceModifier.size(42.dp)
-                            )
-                        } else {
-                            val colsBmp = RingBitmapGenerator.generateVerticalColumnsBitmap(
-                                percent = openAiPctUsed,
-                                widthPx = 140,
-                                heightPx = 90,
-                                columnColor = pCodexColor,
-                                trackColor = tCodexColor,
-                                columnCount = 5,
-                                cornerRadius = 3f
-                            )
-                            Image(
-                                provider = ImageProvider(colsBmp),
-                                contentDescription = "OpenAI budget bars",
-                                modifier = GlanceModifier.width(42.dp).height(28.dp)
-                            )
+                        if (hasValidBudget && openAiPctUsed != null) {
+                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            if (geminiGraphMode == GraphMode.RING) {
+                                val ringBmp = RingBitmapGenerator.generateDonutRingBitmap(
+                                    percent = openAiPctUsed,
+                                    sizePx = 140,
+                                    strokeWidthPx = 16f,
+                                    progressColor = pCodexColor,
+                                    trackColor = tCodexColor,
+                                    percentText = ""
+                                )
+                                Image(
+                                    provider = ImageProvider(ringBmp),
+                                    contentDescription = "OpenAI budget ring",
+                                    modifier = GlanceModifier.size(42.dp)
+                                )
+                            } else {
+                                val colsBmp = RingBitmapGenerator.generateVerticalColumnsBitmap(
+                                    percent = openAiPctUsed,
+                                    widthPx = 140,
+                                    heightPx = 90,
+                                    columnColor = pCodexColor,
+                                    trackColor = tCodexColor,
+                                    columnCount = 5,
+                                    cornerRadius = 3f
+                                )
+                                Image(
+                                    provider = ImageProvider(colsBmp),
+                                    contentDescription = "OpenAI budget bars",
+                                    modifier = GlanceModifier.width(42.dp).height(28.dp)
+                                )
+                            }
                         }
                     }
                 }

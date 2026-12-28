@@ -216,6 +216,44 @@ data class CodexLimitsState(
 )
 
 @Serializable
+data class ClaudeCodeWindow(
+    val isAvailable: Boolean = false,
+    val remainingPercent: Int? = null,
+    val resetTimestampEpochMs: Long? = null,
+    val sourceStatus: SourceStatus = SourceStatus.UNAVAILABLE
+) {
+    fun compactToken(prefix: String): String {
+        val pct = remainingPercent
+        if (!isAvailable || pct == null) return "$prefix Unavailable"
+        return if (sourceStatus == SourceStatus.STALE) "$prefix $pct% Stale" else "$prefix $pct%"
+    }
+}
+
+@Serializable
+data class ClaudeCodeLimitsState(
+    val plan: String? = null,
+    val fiveHour: ClaudeCodeWindow = ClaudeCodeWindow(),
+    val weekly: ClaudeCodeWindow = ClaudeCodeWindow(),
+    val observedAtEpochMs: Long = 0L,
+    val lastUpdatedEpochMs: Long = 0L,
+    val sourceStatus: SourceStatus = SourceStatus.UNAVAILABLE,
+    val source: String = ""
+) {
+    val hasAnyWindow: Boolean
+        get() = (fiveHour.isAvailable && fiveHour.remainingPercent != null) ||
+            (weekly.isAvailable && weekly.remainingPercent != null)
+
+    fun widgetTitle(): String = if (!plan.isNullOrBlank()) "Claude Code · $plan" else "Claude Code"
+
+    fun widgetRows(): List<String> = listOf(fiveHour.compactToken("5H"), weekly.compactToken("Wk"))
+
+    fun primaryChartPercent(): Int? = listOfNotNull(
+        fiveHour.takeIf { it.isAvailable }?.remainingPercent,
+        weekly.takeIf { it.isAvailable }?.remainingPercent
+    ).minOrNull()
+}
+
+@Serializable
 data class AntigravityLimitsState(
     val accountEmail: String = "",
     val tierName: String = "Unknown",
@@ -227,7 +265,8 @@ data class AntigravityLimitsState(
     val source: String = "",
     val isSimulationMode: Boolean = false,
     val syncError: String? = null,
-    val codexState: CodexLimitsState = CodexLimitsState()
+    val codexState: CodexLimitsState = CodexLimitsState(),
+    val claudeCodeState: ClaudeCodeLimitsState = ClaudeCodeLimitsState()
 ) {
     val geminiQuota: CategoryQuota?
         get() = categories.firstOrNull { it.category == QuotaCategory.GEMINI }

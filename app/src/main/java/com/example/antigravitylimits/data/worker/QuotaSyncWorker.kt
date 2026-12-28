@@ -224,6 +224,7 @@ class QuotaSyncWorker(
             refreshAction = {
                 val quotaResult = repository.refreshLimits()
                 runCatching { repository.refreshCodexLimits() }
+                runCatching { repository.refreshClaudeCodeLimits() }
                 quotaResult
             },
             preferences = preferences,
