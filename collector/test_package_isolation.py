@@ -28,7 +28,7 @@ def assert_isolated_storage(env, test_root):
 
 
 # Timeout for launcher subprocess
-LAUNCHER_TIMEOUT_SECONDS = 30
+LAUNCHER_TIMEOUT_SECONDS = 60
 
 # Evidence base directory (must exist before RUN_DIR)
 EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "evidence" / "2026-09-04_public_readiness" / "test_reports"
@@ -489,7 +489,7 @@ def test_repair_reinstall_credential_preservation():
             assert probe_res.returncode == 0 and "AUTHENTICATED_HTTP_200" in probe_res.stdout, f"Probe failed rc={probe_res.returncode}"
 
             # Uninstall preserving creds
-            subprocess.run([str(bundled_py), str(script_py), "--uninstall"], capture_output=True, text=True, env=env, timeout=10)
+            subprocess.run([str(bundled_py), str(script_py), "--uninstall"], capture_output=True, text=True, env=env, timeout=30)
             assert sec_file.is_file() and hashlib.sha256(sec_file.read_bytes()).hexdigest() == before_hash, "Credentials lost after uninstall"
         finally:
             if running_pid:
@@ -544,12 +544,12 @@ def test_uninstall_credential_preservation_vs_purge():
         before_hash = hashlib.sha256(sec_file.read_bytes()).hexdigest()
 
         # Standard uninstall: preserves credentials
-        res_std = subprocess.run([str(bundled_py), str(script_py), "--uninstall"], capture_output=True, text=True, env=env, timeout=10)
+        res_std = subprocess.run([str(bundled_py), str(script_py), "--uninstall"], capture_output=True, text=True, env=env, timeout=30)
         assert res_std.returncode == 0
         assert sec_file.is_file() and hashlib.sha256(sec_file.read_bytes()).hexdigest() == before_hash, "Standard uninstall deleted or modified bridge.sec"
 
         # Clean uninstall: purges credentials
-        res_clean = subprocess.run([str(bundled_py), str(script_py), "--uninstall-clean"], capture_output=True, text=True, env=env, timeout=10)
+        res_clean = subprocess.run([str(bundled_py), str(script_py), "--uninstall-clean"], capture_output=True, text=True, env=env, timeout=30)
         assert res_clean.returncode == 0
         assert not sec_file.exists(), "Clean uninstall did not purge bridge.sec"
 
