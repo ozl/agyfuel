@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python collector/package_distributable.py --version-tag v1.0.0
+          python collector/package_distributable.py --version-tag v1.0
           python collector/test_package_isolation.py
 
   build-and-package-artifacts:
