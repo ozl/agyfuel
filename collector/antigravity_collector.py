@@ -19,6 +19,7 @@ import http.server
 import json
 import logging
 import os
+import stat
 from pathlib import Path
 import re
 import secrets
@@ -38,10 +39,6 @@ import ipaddress
 import tempfile
 import webbrowser
 import html
-try:
-    from collector.agy_statusline_history import get_token_history_snapshot
-except ImportError:  # Direct scheduled-task execution places collector/ on sys.path.
-    from agy_statusline_history import get_token_history_snapshot
 
 
 _explicit_storage_dir: Optional[Path] = None
@@ -575,6 +572,8 @@ def run_windows_task_manager(action: str, port: int = 8765, storage_dir: Optiona
         "powershell.exe",
         "-NoProfile",
         "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",  # Scope to the child running this bundled script.
         "-File",
         str(task_ps1),
         "-Action",
@@ -1033,7 +1032,7 @@ class CodexPlanSnapshotManager:
 
 
 # ============================================================================
-# Standalone Claude Code Plan Quota Manager (Manual Operator Snapshots Only)
+# Standalone Claude Code Plan Quota Manager (OAuth Usage API + Manual Fallback)
 # ============================================================================
 
 class ClaudeCodeQuotaManager:
@@ -1441,126 +1440,63 @@ class LanguageServerDiscovery:
         return True
 
     @staticmethod
-    def _windows_process_rows():
-        """Read process identity and OS-provided arguments without a shell."""
-        if sys.platform != "win32":
-            return
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-        query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
-        handle = wintypes.HANDLE
-        dword = wintypes.DWORD
-
-        class ProcessEntry(ctypes.Structure):
-            _fields_ = [
-                ("size", dword), ("usage", dword), ("pid", dword),
-                ("heap", ctypes.c_size_t), ("module", dword), ("threads", dword),
-                ("parent", dword), ("priority", wintypes.LONG), ("flags", dword),
-                ("name", wintypes.WCHAR * 260),
-            ]
-
-        class UnicodeString(ctypes.Structure):
-            _fields_ = [("length", wintypes.USHORT), ("maximum", wintypes.USHORT),
-                        ("buffer", ctypes.c_void_p)]
-
-        kernel.CreateToolhelp32Snapshot.argtypes = [dword, dword]
-        kernel.CreateToolhelp32Snapshot.restype = handle
-        kernel.OpenProcess.argtypes = [dword, wintypes.BOOL, dword]
-        kernel.OpenProcess.restype = handle
-        kernel.GetCurrentProcess.restype = handle
-        kernel.CloseHandle.argtypes = [handle]
-        kernel.ProcessIdToSessionId.argtypes = [dword, ctypes.POINTER(dword)]
-        kernel.QueryFullProcessImageNameW.argtypes = [
-            handle, dword, wintypes.LPWSTR, ctypes.POINTER(dword)
-        ]
-        advapi.OpenProcessToken.argtypes = [handle, dword, ctypes.POINTER(handle)]
-        advapi.GetTokenInformation.argtypes = [
-            handle, ctypes.c_int, ctypes.c_void_p, dword, ctypes.POINTER(dword)
-        ]
-        advapi.GetLengthSid.argtypes = [ctypes.c_void_p]
-        advapi.GetLengthSid.restype = dword
-        query.argtypes = [handle, dword, ctypes.c_void_p, dword, ctypes.POINTER(dword)]
-        query.restype = wintypes.LONG
-        for step in (kernel.Process32FirstW, kernel.Process32NextW):
-            step.argtypes = [handle, ctypes.POINTER(ProcessEntry)]
-
-        def owner_sid(process):
-            token = handle()
-            if not advapi.OpenProcessToken(process, 8, ctypes.byref(token)):
-                return None
-            try:
-                size = dword()
-                advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))
-                if not 0 < size.value <= 4096:
-                    return None
-                data = ctypes.create_string_buffer(size.value)
-                if not advapi.GetTokenInformation(token, 1, data, size, ctypes.byref(size)):
-                    return None
-                sid = ctypes.c_void_p.from_buffer(data).value
-                return ctypes.string_at(sid, advapi.GetLengthSid(sid)) if sid else None
-            finally:
-                kernel.CloseHandle(token)
-
-        current_session = dword()
-        current_sid = owner_sid(kernel.GetCurrentProcess())
-        if not current_sid or not kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(current_session)):
-            return
-
-        snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
-        if snapshot == ctypes.c_void_p(-1).value:
-            return
-        try:
-            entry = ProcessEntry()
-            entry.size = ctypes.sizeof(entry)
-            found = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
-            while found:
-                if entry.name.casefold() == "language_server.exe":
-                    process = kernel.OpenProcess(0x1000, False, entry.pid)
-                    if process:
-                        try:
-                            session = dword()
-                            if kernel.ProcessIdToSessionId(entry.pid, ctypes.byref(session)):
-                                path = ctypes.create_unicode_buffer(32768)
-                                capacity = dword(len(path))
-                                if kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(capacity)):
-                                    if LanguageServerDiscovery.validate_candidate(
-                                        path.value, session.value, current_session.value,
-                                        owner_sid(process), current_sid,
-                                    ):
-                                        size = dword()
-                                        # ProcessCommandLineInformation returns argv from Windows,
-                                        # including legacy flags only when actually present.
-                                        query(process, 60, None, 0, ctypes.byref(size))
-                                        command_line = ""
-                                        if ctypes.sizeof(UnicodeString) <= size.value <= 131072:
-                                            data = ctypes.create_string_buffer(size.value)
-                                            if query(process, 60, data, size, ctypes.byref(size)) == 0:
-                                                value = UnicodeString.from_buffer(data)
-                                                start = ctypes.addressof(data)
-                                                if (value.buffer and value.length % 2 == 0
-                                                        and start <= value.buffer
-                                                        and value.buffer + value.length <= start + len(data)):
-                                                    command_line = ctypes.wstring_at(value.buffer, value.length // 2)
-                                        yield int(entry.pid), command_line
-                        finally:
-                            kernel.CloseHandle(process)
-                found = kernel.Process32NextW(snapshot, ctypes.byref(entry))
-        finally:
-            kernel.CloseHandle(snapshot)
-
-    @staticmethod
     def find_candidates() -> List[Tuple[int, Optional[str]]]:
-        """Find same-user, same-session Antigravity language servers."""
+        """
+        Discovers all language_server candidate processes belonging to current user SID and session,
+        scoped to Antigravity installations.
+        """
         try:
+            query_script = Path(__file__).resolve().parent / "query_language_servers.ps1"
+            if not query_script.is_file():
+                return []
+            cmd_args = [
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(query_script),
+            ]
+            output = run_hidden_subprocess(cmd_args)
+
+            if not output:
+                return []
+
+            lines = [l.strip() for l in output.splitlines() if l.strip()]
+            json_str = lines[-1] if lines else "{}"
+
+            processes = []
+            try:
+                parsed = json.loads(json_str)
+                processes = parsed if isinstance(parsed, list) else [parsed]
+            except Exception:
+                return []
+
             candidates = []
-            for pid, command_line in LanguageServerDiscovery._windows_process_rows():
-                match = re.search(r'--csrf_token[=\s]+([a-zA-Z0-9_-]+)', command_line)
-                if match is None:
-                    match = re.search(r'csrf_token=([a-zA-Z0-9_-]+)', command_line)
-                candidates.append((pid, match.group(1) if match else None))
+            for proc in processes:
+                pid = proc.get("ProcessId")
+                cmd_line = proc.get("CommandLine", "")
+                exec_path = proc.get("ExecutablePath", "")
+                owner_sid = proc.get("OwnerSid")
+                current_sid = proc.get("CurrentSid")
+                session_id = proc.get("SessionId")
+
+                if not pid or not LanguageServerDiscovery.validate_candidate(
+                    exec_path, session_id, session_id, owner_sid, current_sid
+                ):
+                    continue
+
+                # In-memory extraction of csrf token
+                match = re.search(r'--csrf_token[=\s]+([a-zA-Z0-9_-]+)', cmd_line) or re.search(r'csrf_token=([a-zA-Z0-9_-]+)', cmd_line)
+                csrf_token = match.group(1) if match else None
+                candidates.append((int(pid), csrf_token))
+
             return candidates
-        except (OSError, ValueError, ctypes.ArgumentError):
-            logger.debug("Native language server discovery failed")
+        except Exception as e:
+            logger.debug(f"Candidate process discovery error: {e}")
             return []
 
     @staticmethod
@@ -1969,10 +1905,6 @@ class CollectorService:
     def stop(self):
         self.stop_event.set()
 
-    def get_token_history_snapshot(self) -> Dict[str, Any]:
-        """Returns the CLI-only token history summary; never creates the storage folder."""
-        return get_token_history_snapshot(get_secure_storage_dir(create=False) / "token_history.sqlite3")
-
     def get_codex_snapshot(self) -> Dict[str, Any]:
         """Returns sanitized CODEX plan and OpenAI API usage snapshot."""
         now_ms = int(time.time() * 1000)
@@ -2150,21 +2082,69 @@ def uninstall_startup_shortcut() -> bool:
     return True
 
 
-def uninstall_collector(remove_credentials: bool = False) -> bool:
-    """
-    Uninstalls collector: stops running process, removes scheduled task / startup shortcut,
-    and optionally purges DPAPI credentials/storage if requested.
-    Preserves bridge.sec credentials by default for safe upgrade/reinstall.
-    """
-    logger.info("Initiating collector uninstallation...")
-    # 1. Stop background process
-    stop_running_collector()
+_CLEAN_FILES = (
+    "collector.lock", "pair.json", "bridge.sec", "openai_admin.sec", "openai_budget.json",
+    "openai_spend_snapshot.json", "codex_snapshot.json", "python_interpreter.txt",
+    "collector.log", "openai.sec", "budget.json", "openai_snapshot.json",
+)
 
-    # 2. Remove scheduled task and legacy startup shortcut
+
+def _check_clean_storage(root: Path) -> None:
+    """Never follow a redirected profile, collector directory or selected file."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", ""))
+    else:
+        base = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+    if (not base.is_absolute() or ".." in base.parts or base.drive.startswith(("//", "\\")) or root != base / "AntigravityLimits"):
+        raise ValueError("Unexpected collector storage location")
+    for path in (*reversed(root.parents), root, *(root / name for name in _CLEAN_FILES)):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if (stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Redirected collector storage")
+
+
+def uninstall_collector(remove_credentials: bool = False) -> bool:
+    """Ordinary uninstall retains credentials. Clean only known collector files."""
+    if remove_credentials:
+        try:
+            storage = get_secure_storage_dir(create=False)
+            _check_clean_storage(storage)
+        except (ValueError, RuntimeError, OSError):
+            logger.error("Clean uninstall refused: unsafe or inaccessible storage location.")
+            return False
+
+    stopped = stop_running_collector()
     task_removed = run_windows_task_manager("Uninstall")
     shortcut_removed = uninstall_startup_shortcut()
+    if remove_credentials:
+        if not (stopped and task_removed and shortcut_removed):
+            logger.error("Clean uninstall incomplete: collector or startup removal failed.")
+            return False
+        # No recursive deletion. Unknown files must survive and make rmdir fail.
+        target = "."
+        try:
+            _check_clean_storage(storage)
+            for target in _CLEAN_FILES:
+                (storage / target).unlink(missing_ok=True)
+            target = "."
+            try:
+                storage.rmdir()
+            except FileNotFoundError:
+                pass
+        except ValueError:
+            logger.error("Clean uninstall refused: redirected storage.")
+            return False
+        except OSError as exc:
+            logger.error("Clean uninstall failed: target=%s errno=%s winerror=%s",
+                         target, exc.errno, getattr(exc, "winerror", None))
+            return False
+        logger.info("Collector credentials and storage removed.")
+        return True
 
-    # 3. Clean pairing and lock files
     global_pairing_manager.clear_pairing_state()
     storage_dir = get_secure_storage_dir()
     lock_file = storage_dir / "collector.lock"
@@ -2173,25 +2153,7 @@ def uninstall_collector(remove_credentials: bool = False) -> bool:
             lock_file.unlink(missing_ok=True)
         except Exception:
             pass
-
-    # 4. If remove_credentials requested, purge bridge.sec and storage directory
-    if remove_credentials:
-        logger.info("Purging local credentials and secure storage per operator request...")
-        for fname in ["bridge.sec", "openai.sec", "budget.json", "codex_snapshot.json", "claude_snapshot.json", "openai_snapshot.json", "python_interpreter.txt", "collector.log"]:
-            p = storage_dir / fname
-            if p.exists():
-                try:
-                    p.unlink(missing_ok=True)
-                except Exception as e:
-                    logger.warning(f"Could not remove {p}: {e}")
-        try:
-            storage_dir.rmdir()
-        except Exception:
-            pass
-        logger.info("Collector credentials and storage completely removed.")
-    else:
-        logger.info("Collector stopped and startup removed. Credentials preserved in secure storage.")
-
+    logger.info("Collector stopped and startup removed. Credentials preserved in secure storage.")
     return task_removed or shortcut_removed
 
 
@@ -2367,7 +2329,10 @@ def is_verified_collector_process(
             query_script = Path(__file__).resolve().parent / "query_process_command_line.ps1"
             if not query_script.is_file():
                 return False
-            out = run_hidden_subprocess([powershell_exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-File", str(query_script), "-ProcessId", str(pid)])
+            out = run_hidden_subprocess([
+                powershell_exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+                "-ExecutionPolicy", "Bypass", "-File", str(query_script), "-ProcessId", str(pid),
+            ])
             cmdline = out.strip() if out else ""
             if not cmdline:
                 logger.warning(f"Unable to query command line for PID {pid}.")
@@ -3373,6 +3338,8 @@ def open_local_qr_viewer(
     safe_endpoint = html.escape(str(raw_endpoint), quote=True)
     raw_code = payload_dict.get("code", "")
     safe_code = html.escape(str(raw_code), quote=True)
+    pairing_fields = {key: payload_dict[key] for key in ("endpoint", "code", "exp") if key in payload_dict}
+    safe_payload = html.escape(json.dumps(pairing_fields, separators=(",", ":")), quote=True)
     exp = int(payload_dict.get("exp", 0))
     exp_str = html.escape(time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(exp)), quote=True)
 
@@ -3395,7 +3362,7 @@ def open_local_qr_viewer(
 <body>
 <div class="card">
   <span class="badge">EPHEMERAL PAIRING (5-MIN TTL)</span>
-  <h2>Scan with Android App</h2>
+  <h2>Connect your Android app</h2>
   <div class="qr-container">
     {svg_markup}
   </div>
@@ -3403,9 +3370,34 @@ def open_local_qr_viewer(
   <div class="meta">
     <strong>Endpoint:</strong> {safe_endpoint}<br>
     <strong>Expires:</strong> {exp_str}<br>
-    <em>Single-use. Review address on device and tap Pair.</em>
+    <em>Single-use. Scan the QR or copy the pairing details. On Android, tap Paste pairing details, review the address and tap Pair.</em>
   </div>
+  <p><button type="button" id="copy-pairing">Copy pairing details</button></p>
+  <p id="copy-status" role="status"></p>
+  <textarea id="pairing-details" readonly hidden aria-label="Pairing details">{safe_payload}</textarea>
 </div>
+<script>
+  document.getElementById('copy-pairing').addEventListener('click', async function () {{
+    const details = document.getElementById('pairing-details');
+    const status = document.getElementById('copy-status');
+    details.hidden = false;
+    details.select();
+    try {{
+      if (document.execCommand('copy')) {{
+        details.hidden = true;
+        status.textContent = 'Copied. Transfer to Android using your trusted sharing method.';
+        return;
+      }}
+    }} catch (_) {{}}
+    try {{
+      await navigator.clipboard.writeText(details.value);
+      details.hidden = true;
+      status.textContent = 'Copied. Transfer to Android using your trusted sharing method.';
+    }} catch (_) {{
+      status.textContent = 'Select and copy the details above, or enter the address and code on Android.';
+    }}
+  }});
+</script>
 </body>
 </html>
 """
@@ -3459,9 +3451,6 @@ class PairingManager:
         self.max_attempts = max_attempts
         self._pair_file: Optional[Path] = None
         self.lock = threading.Lock()
-        # Wrong guesses across all remote clients that cancel a code.
-        self.max_total_attempts = 10
-        self._client_attempts: Dict[Tuple[str, str], int] = {}
 
     @property
     def pair_file(self) -> Path:
@@ -3522,12 +3511,8 @@ class PairingManager:
                 self.pair_file.unlink(missing_ok=True)
                 return False
 
-    def validate_and_consume(self, submitted_code: Optional[str], client_id: Optional[str] = None) -> bool:
-        """
-        Validates pairing code and immediately consumes/invalidates it if matched or exhausted.
-        With client_id, max_attempts applies to that client alone, so one stranger's wrong guesses
-        cannot cancel the owner's code; max_total_attempts across all clients still does.
-        """
+    def validate_and_consume(self, submitted_code: Optional[str]) -> bool:
+        """Validates pairing code and immediately consumes/invalidates it if matched or exhausted."""
         with self.lock:
             if not submitted_code:
                 return False
@@ -3557,18 +3542,8 @@ class PairingManager:
                     self.pair_file.unlink(missing_ok=True)
                 return False
 
-            if client_id is None:
-                attempts += 1
-                data["attempts"] = attempts
-            else:
-                key = (salt, client_id)
-                # Counts for earlier codes are dropped, so this stays small.
-                self._client_attempts = {k: v for k, v in self._client_attempts.items() if k[0] == salt}
-                if self._client_attempts.get(key, 0) >= max_attempts:
-                    return False
-                self._client_attempts[key] = self._client_attempts.get(key, 0) + 1
-                attempts = data["remote_attempts"] = data.get("remote_attempts", 0) + 1
-                max_attempts = self.max_total_attempts
+            attempts += 1
+            data["attempts"] = attempts
 
             computed_hash = hashlib.sha256((salt + code_clean).encode("utf-8")).hexdigest()
             is_valid = hmac.compare_digest(stored_hash, computed_hash)
@@ -3654,54 +3629,9 @@ class OriginRateLimiter:
 
 # Global rate limiter instance for origin /quota endpoint (60 req / 60 sec)
 global_quota_rate_limiter = OriginRateLimiter(max_requests=60, window_seconds=60.0)
-global_pair_rate_limiter = OriginRateLimiter(max_requests=10, window_seconds=60.0)
-# All clients together: rotating addresses must not multiply the pairing guesses.
-global_pair_total_limiter = OriginRateLimiter(max_requests=30, window_seconds=60.0)
 
 # Global pairing manager instance
 global_pairing_manager = PairingManager()
-
-
-# A connection that stays silent this long is closed.
-SOCKET_TIMEOUT_SECONDS = 15.0
-# A request body must arrive completely within this time, however slowly it trickles in.
-REQUEST_BODY_SECONDS = 10.0
-MAX_CONNECTIONS = 64
-
-
-class HardenedTCPServer(socketserver.ThreadingTCPServer):
-    """Threaded server that answers 503 instead of starting unlimited threads."""
-    allow_reuse_address = True
-    daemon_threads = True
-
-    def __init__(self, server_address, handler_class, max_connections: int = MAX_CONNECTIONS):
-        self._slots = threading.BoundedSemaphore(max_connections)
-        super().__init__(server_address, handler_class)
-
-    def process_request(self, request, client_address):
-        if not self._slots.acquire(blocking=False):
-            try:
-                request.settimeout(1.0)
-                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Length: 0\r\n\r\n")
-            except OSError:
-                pass
-            self.shutdown_request(request)
-            return
-        try:
-            super().process_request(request, client_address)
-        except BaseException:
-            self._slots.release()
-            raise
-
-    def process_request_thread(self, request, client_address):
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self._slots.release()
-
-def _same_token(submitted: str, expected: str) -> bool:
-    """Constant-time comparison on bytes: compare_digest raises on non-ASCII text."""
-    return hmac.compare_digest(submitted.encode("utf-8", "replace"), expected.encode("utf-8", "replace"))
 
 
 def create_request_handler(
@@ -3715,41 +3645,26 @@ def create_request_handler(
     token_bucket = compute_token_fingerprint(auth_token)
 
     class BridgeHttpHandler(http.server.BaseHTTPRequestHandler):
-        timeout = SOCKET_TIMEOUT_SECONDS
-
-        def _content_length(self) -> int:
-            """Declared body size, or 0 (rejected with 400) when it is missing or not a plain number."""
-            value = self.headers.get("Content-Length", "").strip()
-            return int(value) if re.fullmatch(r"[0-9]{1,10}", value) else 0
-
-        def _read_body(self, length: int) -> bytes:
-            """Reads the whole body or raises TimeoutError."""
-            deadline = time.monotonic() + REQUEST_BODY_SECONDS
-            body = b""
-            while len(body) < length:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("request body too slow")
-                self.connection.settimeout(remaining)
-                chunk = self.rfile.read1(length - len(body))
-                if not chunk:
-                    break
-                body += chunk
-            self.connection.settimeout(self.timeout)
-            return body
         def _get_client_ip(self) -> str:
-            # The connection's own address only; no header is trusted to name the client. Behind a tunnel
-            # or local proxy every client therefore shares one pairing allowance.
+            # 1. CF-Connecting-IP set by Cloudflare Edge
+            cf_ip = self.headers.get("CF-Connecting-IP", "").strip()
+            if cf_ip:
+                return cf_ip
+            # 2. X-Forwarded-For (client IP is first)
+            xff = self.headers.get("X-Forwarded-For", "").strip()
+            if xff:
+                return xff.split(",")[0].strip()
+            # 3. Direct socket address
             return self.client_address[0] if self.client_address else "127.0.0.1"
 
         def _check_auth(self) -> bool:
             auth_header = self.headers.get("Authorization", "")
             if auth_header.startswith("Bearer "):
                 token = auth_header[7:].strip()
-                if _same_token(token, auth_token):
+                if hmac.compare_digest(token, auth_token):
                     return True
             x_token = self.headers.get("X-Bridge-Token", "").strip()
-            if x_token and _same_token(x_token, auth_token):
+            if x_token and hmac.compare_digest(x_token, auth_token):
                 return True
             return False
 
@@ -3767,27 +3682,18 @@ def create_request_handler(
                 self.wfile.write(json.dumps({"error": "Endpoint not found"}).encode("utf-8"))
                 return
 
-            pair_allowed, pair_retry = global_pair_rate_limiter.is_allowed(self._get_client_ip())
-            if pair_allowed:
-                pair_allowed, pair_retry = global_pair_total_limiter.is_allowed("all")
-            if not pair_allowed:
-                self.send_response(429)
-                self.send_header("Retry-After", str(pair_retry))
-                self.end_headers()
-                return
-
-            content_len = self._content_length()
+            content_len = int(self.headers.get("Content-Length", 0))
             if content_len <= 0 or content_len > 1024:  # Strict 1 KB limit
                 self.send_response(413 if content_len > 1024 else 400)
                 self.end_headers()
                 return
 
             try:
-                raw_body = self._read_body(content_len).decode("utf-8")
+                raw_body = self.rfile.read(content_len).decode("utf-8")
                 req_data = json.loads(raw_body)
                 pairing_code = req_data.get("pairing_code") or req_data.get("code")
 
-                if mgr and mgr.validate_and_consume(pairing_code, self._get_client_ip()):
+                if mgr and mgr.validate_and_consume(pairing_code):
                     logger.info("One-time pairing exchange SUCCEEDED")
                     body = json.dumps({
                         "status": "paired",
@@ -3800,10 +3706,6 @@ def create_request_handler(
                     self.end_headers()
                     self.wfile.write(body)
                     return
-            except TimeoutError:
-                self.send_response(408)
-                self.end_headers()
-                return
             except Exception as e:
                 logger.debug(f"Pairing request parse error: {e}")
 
@@ -3866,16 +3768,6 @@ def create_request_handler(
                     return
 
                 parsed_path = urllib.parse.urlparse(self.path).path
-                if parsed_path == "/token-history":
-                    snapshot = collector.get_token_history_snapshot()
-                    body = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/json; charset=utf-8")
-                    self.send_header("Content-Length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
-                    return
-
                 if parsed_path in ("/quota", "/"):
                     allowed, retry_after = limiter.is_allowed(token_bucket)
                     if not allowed:
@@ -4049,6 +3941,8 @@ def main():
 
     args = parser.parse_args()
 
+    if args.uninstall_clean and sys.argv[1:] != ["--uninstall-clean"]:
+        parser.error("Run --uninstall-clean alone, using default collector storage.")
     if args.storage_dir:
         set_explicit_storage_dir(args.storage_dir)
 
@@ -4100,7 +3994,8 @@ def main():
             print(f"[ERROR] Invalid pairing endpoint: {err_msg}", file=sys.stderr)
             sys.exit(1)
 
-    _setup_collector_logging(enable_file_logging=True)
+    # A Windows FileHandler locks collector.log until the process exits.
+    _setup_collector_logging(enable_file_logging=not args.uninstall_clean)
 
     if args.stop:
         success = stop_running_collector()
@@ -4348,6 +4243,10 @@ def main():
     global_pairing_manager.clear_pairing_state()
 
     collector.start()
+
+    class HardenedTCPServer(socketserver.ThreadingTCPServer):
+        allow_reuse_address = True
+        daemon_threads = True
 
     handler_class = create_request_handler(collector, token, global_pairing_manager)
     server = HardenedTCPServer((args.host, args.port), handler_class)
