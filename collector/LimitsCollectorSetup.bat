@@ -1,12 +1,11 @@
 @echo off
-setlocal DisableDelayedExpansion
+setlocal enabledelayedexpansion
 
 :: ============================================================================
 :: Antigravity Limits - Zero-Terminal Windows Collector Setup
 :: ============================================================================
 
-title AGYFuel Setup
-echo Setting up AGYFuel. This may take a moment.
+title Antigravity Limits Collector Setup
 
 set SCRIPT_DIR=%~dp0
 set SCRIPT_PATH=%SCRIPT_DIR%antigravity_collector.py
@@ -19,23 +18,17 @@ if exist "%SCRIPT_DIR%python\python.exe" (
     set PYTHON_CMD="%SCRIPT_DIR%runtime\python.exe"
 )
 
-if not defined PYTHON_CMD if exist "%SCRIPT_DIR%package_manifest.json" (
-    echo [ERROR] The bundled files are missing. Extract the entire download and try again.
-    if /i not "%~1"=="--quiet" pause
-    exit /b 1
-)
-
-if not defined PYTHON_CMD (
+if "!PYTHON_CMD!"=="" (
     set PYTHON_CMD=python
     where python >nul 2>&1
-    if errorlevel 1 (
+    if !ERRORLEVEL! neq 0 (
         where py >nul 2>&1
-        if not errorlevel 1 (
+        if !ERRORLEVEL! equ 0 (
             set PYTHON_CMD=py -3
         ) else (
             echo [ERROR] Python 3.10+ is required but was not found in PATH or bundled directory.
             echo Please install Python from https://www.python.org/ or use the bundled installer package.
-            if /i not "%~1"=="--quiet" pause
+            pause
             exit /b 1
         )
     )
@@ -46,21 +39,19 @@ if not defined PYTHON_CMD (
 if %ERRORLEVEL% neq 0 (
     echo [ERROR] Python 3.10+ is required. Found an older version.
     echo Please install Python 3.10 or higher.
-    if /i not "%~1"=="--quiet" pause
+    pause
     exit /b 1
 )
 
-:: Register the Windows task and start a verified collector.
+:: 1. Execute repair (handles token generation, startup shortcut installation, and verified background start)
 %PYTHON_CMD% "%SCRIPT_PATH%" --repair
-set "SETUP_EXIT=%ERRORLEVEL%"
-if not "%SETUP_EXIT%"=="0" (
+if %ERRORLEVEL% neq 0 (
     echo [ERROR] Collector setup failed during service repair/verification.
     echo Please review log files in %%LOCALAPPDATA%%\AntigravityLimits\collector.log
-    if /i not "%~1"=="--quiet" pause
-    exit /b %SETUP_EXIT%
+    pause
+    exit /b %ERRORLEVEL%
 )
 
-echo AGYFuel is ready. Open LimitsCollectorControl.bat to connect a phone later.
-if /i "%~1"=="--quiet" exit /b 0
-call "%SCRIPT_DIR%LimitsCollectorControl.bat" --setup-done
-exit /b %ERRORLEVEL%
+:: 2. Display pairing confirmation prompt via zero-console VBS controller
+wscript.exe "%SCRIPT_DIR%LimitsCollectorControl.vbs" --setup-done
+exit /b 0
