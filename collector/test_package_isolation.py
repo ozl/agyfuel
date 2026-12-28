@@ -205,7 +205,7 @@ def verify_packaged_source_parity():
 
 
 def test_launcher_reuse():
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         test_root = Path(td)
         extract_dir = test_root / "dist"
 
@@ -291,7 +291,7 @@ def test_launcher_reuse():
 
 
 def test_bundled_runtime_execution():
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         extract_dir = Path(td) / "dist"
         with zipfile.ZipFile(ZIP_PATH) as z:
             z.extractall(extract_dir)
@@ -307,7 +307,7 @@ def test_bundled_runtime_execution():
 
 
 def test_listener_conflict_fail_closed():
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         extract_dir = Path(td) / "dist"
         with zipfile.ZipFile(ZIP_PATH) as z:
             z.extractall(extract_dir)
@@ -334,7 +334,7 @@ def test_listener_conflict_fail_closed():
 
 
 def test_missing_runtime_refuses_fallback():
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         extract_dir = Path(td) / "dist"
         with zipfile.ZipFile(ZIP_PATH) as z:
             z.extractall(extract_dir)
@@ -364,7 +364,7 @@ def test_missing_runtime_refuses_fallback():
 
 
 def test_unicode_and_spaced_path_execution():
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         unicode_dir = Path(td) / "Antigravity Limits v1.0.0 測試"
         with zipfile.ZipFile(ZIP_PATH) as z:
             z.extractall(unicode_dir)
@@ -403,7 +403,7 @@ def test_unicode_and_spaced_path_execution():
 
 
 def test_repair_reinstall_credential_preservation():
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         install_dir = Path(td) / "app"
         with zipfile.ZipFile(ZIP_PATH) as z:
             z.extractall(install_dir)
@@ -504,7 +504,7 @@ def test_repair_reinstall_credential_preservation():
 
 
 def test_uninstall_credential_preservation_vs_purge():
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         extract_dir = Path(td) / "dist"
         with zipfile.ZipFile(ZIP_PATH) as z:
             z.extractall(extract_dir)
