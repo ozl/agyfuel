@@ -258,7 +258,7 @@ In the Android application, configure the endpoint address as `http://127.0.0.1:
 - **Production / Prerelease Installation**: Download `antigravity-limits-app-release-signed.apk` and `SHA256SUMS.txt` from **GitHub Releases**, and verify the APK SHA-256 checksum before installing.
 - **Android Sideload & Play Protect**: When installing outside Google Play, Android prompts you to allow **"Install unknown apps"** for your browser or file manager. Keep **Google Play Protect enabled** at all times; if Play Protect flags or blocks the APK as unsafe, stop immediately and seek support rather than disabling Play Protect.
 - **Staging / Inspection**: Unsigned APK artifacts produced during CI `workflow_dispatch` runs are intended for staging validation only and must not be used as production releases.
-- **Development**: Debug builds (`antigravity-limits-app-debug.apk`) are intended for local development and debugging.
+- **Development**: Debug builds are not published. Developers can build one from source.
 
 ### First-Run Setup Wizard
 

@@ -38,7 +38,7 @@ Because the bridge strictly binds to localhost (`127.0.0.1:8765`), choose your c
 ## 3. Android App & Phone Pairing
 
 1. **Install Android App**:
-   - Install `antigravity-limits-app-release-signed.apk` (recommended for everyday public use). Debug builds (`antigravity-limits-app-debug.apk`) are intended only for developers and testing environments.
+   - Install `antigravity-limits-app-release-signed.apk` from **GitHub Releases**.
    - **Supported OS Range**: Android 8.0+ (API 26) declared minimum (`minSdk 26`). Target/compile SDK is API 36 (`targetSdk 36`, `compileSdk 36`), which does not cap the maximum supported Android version. Physical hardware verification was conducted on a Google Pixel 10 Pro XL running Android 17 (API 37).
 2. **Open App**:
    - Follow the first-run onboarding screen.
