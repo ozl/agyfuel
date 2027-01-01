@@ -8,6 +8,10 @@ on:
 
 permissions: {}
 
+env:
+  # SHA-256 of the release signing certificate (public), read from the published v1.0 signed APK
+  EXPECTED_SIGNER_SHA256: "02dd4f28af6b671f1b8f14f33581fe46daf8e143cee91ed4a4ee6970974bdad3"
+
 jobs:
   test-windows-collector:
     name: Test Windows Collector
@@ -75,11 +79,11 @@ jobs:
           set -euo pipefail
           ./gradlew testDebugUnitTest --no-daemon
 
-      - name: Build Android APKs
+      - name: Build Android Release APK
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew assembleDebug assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
       - name: Process Android APK Artifacts and Truthful Signing
         shell: bash
@@ -111,7 +115,32 @@ jobs:
           fi
 
           mkdir -p release_artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk release_artifacts/antigravity-limits-app-debug.apk
+
+          # Fail unless the APK has exactly one signer and it is the pinned release certificate
+          verify_release_signer() {
+            local apk="$1" output signer_count digests
+            if ! [[ "${EXPECTED_SIGNER_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::EXPECTED_SIGNER_SHA256 is empty or is not a 64-character lowercase hex digest."
+              return 1
+            fi
+            if ! output=$("$APKSIGNER" verify --verbose --print-certs "$apk"); then
+              echo "::error::apksigner could not verify $apk."
+              return 1
+            fi
+            output=$(printf "%s\n" "$output" | tr -d '\r')
+            printf "%s\n" "$output"
+            signer_count=$(printf "%s\n" "$output" | sed -n 's/^Number of signers: //p')
+            digests=$(printf "%s\n" "$output" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
+            if [ "$signer_count" != "1" ] || [ "$(printf "%s\n" "$digests" | wc -l)" -ne 1 ]; then
+              echo "::error::Expected exactly one APK signer."
+              return 1
+            fi
+            if [ "$digests" != "$EXPECTED_SIGNER_SHA256" ]; then
+              echo "::error::APK signer certificate does not match EXPECTED_SIGNER_SHA256."
+              return 1
+            fi
+            echo "APK signer matches the pinned release certificate."
+          }
 
           # 2. Enforce signing policy based on event trigger
           HAS_B64="${KEYSTORE_BASE64:+1}"
@@ -158,7 +187,7 @@ jobs:
             "$APKSIGNER" sign --ks /tmp/release.keystore --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out /tmp/app-release-signed.apk /tmp/aligned.apk
             
             echo "Cryptographically verifying signed APK with apksigner..."
-            "$APKSIGNER" verify --verbose --print-certs /tmp/app-release-signed.apk
+            verify_release_signer /tmp/app-release-signed.apk
             cp /tmp/app-release-signed.apk release_artifacts/antigravity-limits-app-release-signed.apk
             echo "Release APK successfully signed and verified."
           else
@@ -295,7 +324,6 @@ jobs:
           fi
 
           EXPECTED_FILES=$(printf "%s\n" \
-            "antigravity-limits-app-debug.apk" \
             "$RELEASE_APK" \
             "$ZIP_NAME" | sort)
 
@@ -308,8 +336,8 @@ jobs:
             exit 1
           fi
 
-          echo "Generating SHA256SUMS.txt from explicit three-artifact list..."
-          sha256sum antigravity-limits-app-debug.apk "$RELEASE_APK" "$ZIP_NAME" > SHA256SUMS.txt
+          echo "Generating SHA256SUMS.txt from explicit two-artifact list..."
+          sha256sum "$RELEASE_APK" "$ZIP_NAME" > SHA256SUMS.txt
           cat SHA256SUMS.txt
           
           echo "Verifying generated checksum manifest..."
@@ -376,7 +404,6 @@ jobs:
 
           EXPECTED_FILES=$(printf "%s\n" \
             "SHA256SUMS.txt" \
-            "antigravity-limits-app-debug.apk" \
             "antigravity-limits-app-release-signed.apk" \
             "$ZIP_FILE" | sort)
 
@@ -454,13 +481,39 @@ jobs:
             exit 1
           fi
 
+          # Fail unless the APK has exactly one signer and it is the pinned release certificate
+          verify_release_signer() {
+            local apk="$1" output signer_count digests
+            if ! [[ "${EXPECTED_SIGNER_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::EXPECTED_SIGNER_SHA256 is empty or is not a 64-character lowercase hex digest."
+              return 1
+            fi
+            if ! output=$("$APKSIGNER" verify --verbose --print-certs "$apk"); then
+              echo "::error::apksigner could not verify $apk."
+              return 1
+            fi
+            output=$(printf "%s\n" "$output" | tr -d '\r')
+            printf "%s\n" "$output"
+            signer_count=$(printf "%s\n" "$output" | sed -n 's/^Number of signers: //p')
+            digests=$(printf "%s\n" "$output" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
+            if [ "$signer_count" != "1" ] || [ "$(printf "%s\n" "$digests" | wc -l)" -ne 1 ]; then
+              echo "::error::Expected exactly one APK signer."
+              return 1
+            fi
+            if [ "$digests" != "$EXPECTED_SIGNER_SHA256" ]; then
+              echo "::error::APK signer certificate does not match EXPECTED_SIGNER_SHA256."
+              return 1
+            fi
+            echo "APK signer matches the pinned release certificate."
+          }
+
           # 4. Cryptographically re-verify signature on signed release APK
           BUILD_TOOLS_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}/build-tools"
           BUILD_TOOLS_DIR=$(find "$BUILD_TOOLS_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
           APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
           if [ -x "$APKSIGNER" ]; then
             echo "Re-verifying signed release APK signature..."
-            "$APKSIGNER" verify --verbose --print-certs antigravity-limits-app-release-signed.apk
+            verify_release_signer antigravity-limits-app-release-signed.apk
           else
             echo "::error::apksigner not found for signed APK publish revalidation."
             exit 1
